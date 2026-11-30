@@ -1,0 +1,154 @@
+"use client";
+
+import { useState } from "react";
+import type { Brief, Platform, Stage } from "@/lib/types";
+
+export const PLATFORM_LABEL: Record<Platform, string> = {
+  youtube: "YouTube",
+  tiktok: "TikTok",
+  instagram: "Instagram",
+  x: "X",
+  reddit: "Reddit",
+  google: "Google",
+  news: "News",
+  trends: "Google Trends",
+};
+
+const PLATFORM_COLOR: Record<Platform, string> = {
+  youtube: "#ff4e45",
+  tiktok: "#25f4ee",
+  instagram: "#e1306c",
+  x: "#e9efe9",
+  reddit: "#ff5700",
+  google: "#6cc6ff",
+  news: "#c9b37e",
+  trends: "#c6f24e",
+};
+
+/** Compact monogram chip for a platform (no brand logos). */
+export function PlatformDot({ p, dim = false }: { p: Platform; dim?: boolean }) {
+  const short: Record<Platform, string> = { youtube: "YT", tiktok: "TT", instagram: "IG", x: "X", reddit: "RD", google: "G", news: "NW", trends: "GT" };
+  return (
+    <span
+      title={PLATFORM_LABEL[p]}
+      className="inline-flex h-6 min-w-6 items-center justify-center rounded-md border px-1 font-mono text-[10px] font-semibold"
+      style={{ borderColor: dim ? "var(--color-line)" : `${PLATFORM_COLOR[p]}55`, color: dim ? "var(--color-mute)" : PLATFORM_COLOR[p], opacity: dim ? 0.45 : 1 }}
+    >
+      {short[p]}
+    </span>
+  );
+}
+
+export function HawkMark({ className = "h-8 w-8" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 40 40" className={className} aria-hidden>
+      <circle cx="20" cy="20" r="18" fill="none" stroke="var(--color-line)" strokeWidth="1.5" />
+      <circle cx="20" cy="20" r="11" fill="none" stroke="var(--color-line)" strokeWidth="1.5" />
+      <path d="M8 22c5-1 8-5 12-11 1 5 3 8 12 10-6 1-9 3-12 8-2-4-6-6-12-7z" fill="var(--color-hawk)" />
+      <circle cx="21.5" cy="17" r="1.3" fill="var(--color-ink)" />
+    </svg>
+  );
+}
+
+export const STAGE_STYLE: Record<Stage, { color: string; hint: string }> = {
+  Early: { color: "var(--color-sky)", hint: "Small but starting to move — be first" },
+  Rising: { color: "var(--color-hawk)", hint: "Accelerating across platforms" },
+  Exploding: { color: "var(--color-ember)", hint: "Blowing up right now — post fast" },
+  Saturated: { color: "var(--color-mute)", hint: "Big and crowded" },
+  Cooling: { color: "var(--color-rose)", hint: "Slowing down" },
+};
+
+export function StageBadge({ stage }: { stage: Stage }) {
+  const s = STAGE_STYLE[stage];
+  return (
+    <span title={s.hint} className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium" style={{ borderColor: `color-mix(in srgb, ${s.color} 40%, transparent)`, color: s.color }}>
+      <span className="h-1.5 w-1.5 rounded-full" style={{ background: s.color }} />
+      {stage}
+    </span>
+  );
+}
+
+const VERDICT: Record<Brief["verdict"], { label: string; cls: string }> = {
+  hot: { label: "🔥 Make it now", cls: "bg-ember/15 text-ember border-ember/40" },
+  promising: { label: "✦ Worth a test", cls: "bg-hawk/10 text-hawk border-hawk/40" },
+  skip: { label: "Skip", cls: "bg-white/5 text-mute border-line" },
+};
+
+export function VerdictBadge({ verdict }: { verdict: Brief["verdict"] }) {
+  const v = VERDICT[verdict];
+  if (!v) return null;
+  return <span className={`inline-flex rounded-md border px-2 py-0.5 text-xs font-semibold ${v.cls}`}>{v.label}</span>;
+}
+
+export function ScoreRing({ value, size = 56 }: { value: number; size?: number }) {
+  const r = size / 2 - 4;
+  const c = 2 * Math.PI * r;
+  const color = value >= 65 ? "var(--color-ember)" : value >= 50 ? "var(--color-hawk)" : value >= 35 ? "var(--color-sky)" : "var(--color-mute)";
+  return (
+    <div className="relative shrink-0" style={{ width: size, height: size }} title="TrendHawk score (0-100)">
+      <svg width={size} height={size} className="-rotate-90">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--color-line)" strokeWidth="4" />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth="4" strokeLinecap="round" strokeDasharray={`${(value / 100) * c} ${c}`} />
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center font-mono text-base font-semibold">{value}</span>
+    </div>
+  );
+}
+
+export const METRICS: { key: "velocity" | "buzz" | "spread" | "demand" | "opportunity"; label: string; hint: string }[] = [
+  { key: "velocity", label: "Velocity", hint: "Is it accelerating right now?" },
+  { key: "buzz", label: "Buzz", hint: "How much fresh content this month" },
+  { key: "spread", label: "Spread", hint: "How many platforms it's on" },
+  { key: "demand", label: "Demand", hint: "Are people actually watching it?" },
+  { key: "opportunity", label: "Room", hint: "Room left for new creators" },
+];
+
+export function MetricBar({ label, value, hint }: { label: string; value: number; hint?: string }) {
+  return (
+    <div title={hint} className="grid grid-cols-[64px_1fr_28px] items-center gap-2 text-xs">
+      <span className="text-mute">{label}</span>
+      <span className="h-1.5 overflow-hidden rounded-full bg-line">
+        <span className="block h-full rounded-full bg-hawk" style={{ width: `${Math.max(2, value)}%`, opacity: 0.35 + value / 155 }} />
+      </span>
+      <span className="text-right font-mono text-text/80">{value}</span>
+    </div>
+  );
+}
+
+export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setDone(true);
+          setTimeout(() => setDone(false), 1400);
+        } catch {
+          /* clipboard blocked */
+        }
+      }}
+      className="rounded-md border border-line px-2 py-0.5 text-[11px] text-mute transition hover:border-hawk/50 hover:text-hawk"
+    >
+      {done ? "Copied ✓" : label}
+    </button>
+  );
+}
+
+export function fmtNum(n: number): string {
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1).replace(/\.0$/, "")}B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M`;
+  if (n >= 1e4) return `${Math.round(n / 1e3)}K`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}K`;
+  return String(Math.round(n));
+}
+
+export function ago(days?: number): string {
+  if (days === undefined) return "";
+  if (days < 1) return "today";
+  if (days < 2) return "1d ago";
+  if (days < 14) return `${Math.round(days)}d ago`;
+  if (days < 60) return `${Math.round(days / 7)}w ago`;
+  return `${Math.round(days / 30)}mo ago`;
+}

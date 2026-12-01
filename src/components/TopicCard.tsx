@@ -23,7 +23,7 @@ export function TopicCard({
     <button
       type="button"
       onClick={onSelect}
-      className={`rise group w-full rounded-2xl border p-4 text-left transition ${
+      className={`rise group w-full rounded-3xl border p-4 text-left backdrop-blur-md transition ${
         active ? "border-hawk/60 bg-panel-2" : "border-line bg-panel hover:border-hawk/30 hover:bg-panel-2"
       } ${c.brief?.verdict === "skip" ? "opacity-70" : ""}`}
     >

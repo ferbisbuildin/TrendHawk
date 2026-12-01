@@ -32,7 +32,8 @@ function ngrams(text: string, n: number): string[] {
   const out: string[] = [];
   for (let i = 0; i + n <= words.length; i++) {
     const g = words.slice(i, i + n);
-    if (STOP.has(g[0]) || STOP.has(g[n - 1]) || g.some((w) => w.length < 2 || /^\d+$/.test(w))) continue;
+    // Numbers are fine inside a phrase ("gta 6 clipping", "iphone 17 pro") but not as its first word.
+    if (STOP.has(g[0]) || STOP.has(g[n - 1]) || /^\d+$/.test(g[0]) || g.some((w) => w.length < 2 && !/^\d$/.test(w))) continue;
     out.push(g.join(" "));
   }
   return out;

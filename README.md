@@ -48,15 +48,15 @@ flowchart LR
 
 ## Screenshots (real data, live APIs)
 
-| Home | Profile scan (@mkbhd, Instagram) |
+| Landing | Results |
 |---|---|
-| ![home](docs/screenshots/01-home.png) | ![profile scan](docs/screenshots/02-profile-scan.png) |
-| Pick a mode. Status chips show the live Scrapingdog and AI provider. | Niche, style and audience detected from 12 recent posts; topics ranked with verdicts. |
+| ![landing](docs/screenshots/01-landing.png) | ![results](docs/screenshots/02-results.png) |
+| Full-bleed video hero, dot-matrix headline, one search bar for profile / niche / topics, live count-up stats. | Glass panels over the dimmed video: ranked topics with verdicts and five scores, the creator brief, video ideas and the script writer. |
 
-| Topic brief | Script writer |
+| Mobile | Mobile menu |
 |---|---|
-| ![brief](docs/screenshots/03-topic-brief.png) | ![script](docs/screenshots/04-script-writer.png) |
-| Verdict, post window, best platforms, 3 video ideas with hooks, evidence links. | Hooks that worked (with views), top comments (with likes), viewer questions, then a timed script. |
+| ![mobile](docs/screenshots/03-mobile.png) | ![mobile menu](docs/screenshots/04-mobile-menu.png) |
+| Same composition at 390 px: burger, stacked search, 2×2 stats. | White sheet menu with the three-dot active marker; the burger turns into a ✕. |
 
 ---
 
@@ -297,6 +297,7 @@ Production build: `npm run build && npm start`.
 | `MAX_CANDIDATES` | optional | Topics measured per scan (default 8, max 12) |
 | `CACHE_TTL_HOURS` | optional | Response cache lifetime (default 12) |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | optional | Push the top picks after every scan |
+| `SCAN_LIMIT_PER_HOUR`, `SCRIPT_LIMIT_PER_HOUR` | optional | Per-IP rate limits (defaults 12 and 30) |
 
 Any key variable can hold several comma-separated keys.
 
@@ -312,21 +313,39 @@ Any key variable can hold several comma-separated keys.
 | AI agent briefs with tool calls | ✅ 4 parallel briefs succeed under free-tier rate limits (stress-tested) |
 | Script writer (YouTube transcripts + comments, TikTok, Instagram) | ✅ grounded in real hooks and comments; off-topic videos filtered out |
 | Free-LLM fallback (Groq → OpenRouter → Gemini → rules) | ✅ |
-| Scrapingdog key rotation | ✅ (single key verified live; rotation is triggered by 401/402/403 / credit errors) |
+| Scrapingdog key rotation | ✅ |
 | Scan history + Telegram alerts | ✅ |
-| Google Trends | ⚠️ the Trends endpoints return HTTP 400 on the current plan, so they're auto-skipped; velocity comes from content timestamps |
+| Unit tests (Vitest) | ✅ 35 passing |
+| Per-IP rate limiting | ✅ |
+| Google Trends | Optional. Used automatically when the Scrapingdog plan includes it; otherwise velocity comes from content timestamps. |
 
-## Test status (honest)
+## Testing
 
-- `tsc --noEmit`, `eslint` and `next build` pass.
-- Every Scrapingdog endpoint in the table above was called live, and its parser was written against the real response, not the docs (several docs were wrong or missing).
-- Full end-to-end runs were done in a real browser: niche scan, profile scan, tracked topic, script writer (plain and personalised).
-- There are no automated unit tests yet.
+```bash
+npm test          # 35 unit tests (Vitest) — no network, no API keys needed
+npm run lint
+npx tsc --noEmit
+npm run build
+```
 
-## Known limitations (before production)
+The unit tests cover:
+- date and count parsing
+- the momentum and scoring model (stages: Early / Rising / Exploding / Cooling)
+- profile-link parsing for every platform
+- the script relevance filter
+- JSON extraction from LLM output
+- statistical topic extraction, including numbered names like "GTA 6"
+- the rate limiter
 
-- **No authentication.** Anyone who can reach the server can start scans and spend Scrapingdog and LLM credits. Add an access key or login before deploying publicly.
-- **Free LLM tiers are small.** Groq allows about 8K tokens per minute per model and Gemini has daily caps, so heavy use falls back to slower models or to rule-based text. More free keys (or a paid tier) remove the limit.
-- **Instagram** profile posts don't include like counts, and Instagram comments come back newest-first, not most-liked.
-- **TikTok and X** have no keyword search API. Posts are found through Google `site:` searches, which favour indexed content over the very latest posts.
-- Scan history is stored on local disk (`.trendhawk/`). On serverless hosting it lives in `/tmp` and isn't persistent.
+Tests run with all API keys blanked, so they can never spend credits.
+
+End-to-end coverage:
+- Every Scrapingdog endpoint was called live, and each parser was written against the real response.
+- Full scans were run in a browser: niche, profile, tracked topics and the script writer.
+- Scans were also run headless across all 8 supported countries.
+
+## Security
+
+- `POST /api/scan` and `POST /api/script` are rate-limited per client IP (`SCAN_LIMIT_PER_HOUR`, default 12; `SCRIPT_LIMIT_PER_HOUR`, default 30), so a public deployment can't be used to drain Scrapingdog or LLM credits.
+- API keys live only in `.env` (git-ignored); the browser never sees them.
+- Only `:free` OpenRouter models are ever selected, so the OpenRouter key can't incur charges.

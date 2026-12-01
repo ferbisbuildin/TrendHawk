@@ -25,27 +25,38 @@ const PLATFORM_COLOR: Record<Platform, string> = {
   trends: "#c6f24e",
 };
 
-/** Compact monogram chip for a platform (no brand logos). */
+export const PLATFORM_ICON: Record<Platform, string> = {
+  youtube: "fa-brands fa-youtube",
+  tiktok: "fa-brands fa-tiktok",
+  instagram: "fa-brands fa-instagram",
+  x: "fa-brands fa-x-twitter",
+  reddit: "fa-brands fa-reddit-alien",
+  google: "fa-brands fa-google",
+  news: "fa-solid fa-newspaper",
+  trends: "fa-solid fa-chart-line",
+};
+
+/** Round platform chip with the brand icon; dimmed when the platform shows no activity. */
 export function PlatformDot({ p, dim = false }: { p: Platform; dim?: boolean }) {
-  const short: Record<Platform, string> = { youtube: "YT", tiktok: "TT", instagram: "IG", x: "X", reddit: "RD", google: "G", news: "NW", trends: "GT" };
   return (
     <span
       title={PLATFORM_LABEL[p]}
-      className="inline-flex h-6 min-w-6 items-center justify-center rounded-md border px-1 font-mono text-[10px] font-semibold"
-      style={{ borderColor: dim ? "var(--color-line)" : `${PLATFORM_COLOR[p]}55`, color: dim ? "var(--color-mute)" : PLATFORM_COLOR[p], opacity: dim ? 0.45 : 1 }}
+      className="inline-flex h-7 w-7 items-center justify-center rounded-full border text-[12px]"
+      style={{ borderColor: dim ? "rgba(255,255,255,0.08)" : `${PLATFORM_COLOR[p]}66`, color: dim ? "var(--color-mute)" : PLATFORM_COLOR[p], opacity: dim ? 0.35 : 1, background: dim ? "transparent" : "rgba(255,255,255,0.04)" }}
     >
-      {short[p]}
+      <i className={PLATFORM_ICON[p]} aria-hidden />
     </span>
   );
 }
 
-export function HawkMark({ className = "h-8 w-8" }: { className?: string }) {
+/** TrendHawk mark: a hawk inside radar rings. `ink` is the mark colour (black inside the white logo circle). */
+export function HawkMark({ className = "h-8 w-8", ink = "#000" }: { className?: string; ink?: string }) {
   return (
     <svg viewBox="0 0 40 40" className={className} aria-hidden>
-      <circle cx="20" cy="20" r="18" fill="none" stroke="var(--color-line)" strokeWidth="1.5" />
-      <circle cx="20" cy="20" r="11" fill="none" stroke="var(--color-line)" strokeWidth="1.5" />
-      <path d="M8 22c5-1 8-5 12-11 1 5 3 8 12 10-6 1-9 3-12 8-2-4-6-6-12-7z" fill="var(--color-hawk)" />
-      <circle cx="21.5" cy="17" r="1.3" fill="var(--color-ink)" />
+      <circle cx="20" cy="20" r="18" fill="none" stroke={ink} strokeOpacity="0.25" strokeWidth="1.5" />
+      <circle cx="20" cy="20" r="11" fill="none" stroke={ink} strokeOpacity="0.25" strokeWidth="1.5" />
+      <path d="M8 22c5-1 8-5 12-11 1 5 3 8 12 10-6 1-9 3-12 8-2-4-6-6-12-7z" fill={ink} />
+      <circle cx="21.5" cy="17" r="1.3" fill={ink === "#000" ? "#fff" : "#000"} />
     </svg>
   );
 }
@@ -90,7 +101,7 @@ export function ScoreRing({ value, size = 56 }: { value: number; size?: number }
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--color-line)" strokeWidth="4" />
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth="4" strokeLinecap="round" strokeDasharray={`${(value / 100) * c} ${c}`} />
       </svg>
-      <span className="absolute inset-0 flex items-center justify-center font-mono text-base font-semibold">{value}</span>
+      <span className="absolute inset-0 flex items-center justify-center font-display text-lg">{value}</span>
     </div>
   );
 }

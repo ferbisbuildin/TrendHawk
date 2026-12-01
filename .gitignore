@@ -52,3 +52,9 @@ next-env.d.ts
 .claude-flow/
 .swarm/
 .playwright-mcp/
+
+# local test scratch files
+_tmp_*
+
+# local test scratch files
+_tmp_*

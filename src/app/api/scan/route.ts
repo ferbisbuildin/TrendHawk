@@ -1,4 +1,5 @@
 import { runScan, type ScanRequest } from "@/lib/pipeline";
+import { clientKey, limitFromEnv, rateLimit } from "@/lib/ratelimit";
 import type { ScanEvent } from "@/lib/types";
 
 export const maxDuration = 300;
@@ -11,6 +12,8 @@ export const maxDuration = 300;
  *  - profile:  input = profile URL, or a handle + platform
  */
 export async function POST(request: Request) {
+  const rl = rateLimit(`scan:${clientKey(request)}`, limitFromEnv("SCAN_LIMIT_PER_HOUR", 12), 3_600_000);
+  if (!rl.ok) return Response.json({ error: `Too many scans — try again in ${Math.ceil(rl.retryAfterSec / 60)} min.` }, { status: 429, headers: { "retry-after": String(rl.retryAfterSec) } });
   let body: Partial<ScanRequest>;
   try {
     body = await request.json();

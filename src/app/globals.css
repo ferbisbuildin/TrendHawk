@@ -845,3 +845,10 @@ body:has(.th.landing) {
 body.menu-open .header {
   z-index: 45;
 }
+
+/* results view: mode pills align left with the composer */
+.app .modes {
+  justify-content: flex-start;
+}
+
+[OK] Command outcome recorded

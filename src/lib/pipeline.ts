@@ -141,7 +141,9 @@ export async function runScan(req: ScanRequest, emit: (e: ScanEvent) => void): P
     candidates,
   };
   await saveScan(scan);
-  notifyTelegram(scan).catch(() => {});
+  // Await (with its own timeout) — on Vercel a fire-and-forget request can be frozen when the response ends.
+  const sent = await notifyTelegram(scan).catch(() => false);
+  if (sent) ctx.log("📨 Top picks sent to Telegram");
   emit({
     type: "status",
     phase: "done",

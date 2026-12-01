@@ -44,21 +44,9 @@ flowchart LR
 | **Niche** | e.g. `gaming`, `AI tools`, `skincare`, or blank | Sweeps this week's content in the niche. Blank means "what's breaking out anywhere" (adds Google's live Trending Now feed). |
 | **Track topics** | `gta 6 clipping, smart rings` | Measures specific topics a creator is considering. |
 
----
 
-## Screenshots (real data, live APIs)
 
-| Landing | Results |
-|---|---|
-| ![landing](docs/screenshots/01-landing.png) | ![results](docs/screenshots/02-results.png) |
-| Full-bleed video hero, dot-matrix headline, one search bar for profile / niche / topics, live count-up stats. | Glass panels over the dimmed video: ranked topics with verdicts and five scores, the creator brief, video ideas and the script writer. |
 
-| Mobile | Mobile menu |
-|---|---|
-| ![mobile](docs/screenshots/03-mobile.png) | ![mobile menu](docs/screenshots/04-mobile-menu.png) |
-| Same composition at 390 px: burger, stacked search, 2×2 stats. | White sheet menu with the three-dot active marker; the burger turns into a ✕. |
-
----
 
 ## Technical architecture
 

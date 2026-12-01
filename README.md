@@ -274,7 +274,6 @@ Production build: `npm run build && npm start`.
 | Variable | Required | Notes |
 |---|---|---|
 | `SCRAPINGDOG_API_KEY` | ✅ | All social, search, video, transcript, comment and profile data |
-| `SCRAPINGDOG_API_KEYS` | optional | Extra keys, comma-separated, rotated automatically |
 | `SCRAPINGDOG_CONCURRENCY` | optional | Parallel requests per key (default 3; most plans allow 5) |
 | `GROQ_API_KEY` | recommended | Fastest free LLM (console.groq.com) |
 | `OPENROUTER_API_KEY` | optional | Free `:free` models only (openrouter.ai) |

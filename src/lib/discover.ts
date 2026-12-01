@@ -3,8 +3,8 @@
  * about right now — events, games, content formats (e.g. "GTA 6 clipping"),
  * challenges, memes, products, techniques — from this week's content.
  */
-import { chatJSON, llmEnabled } from "./llm";
-import { aiMode, googleCorpus, newsCorpus, risingQueries, socialCorpus, trendingNow, youtubeCorpus, type Ctx } from "./sources";
+import { chatJSON, llmEnabled, shortLlmError } from "./llm";
+import { aiMode, googleCorpus, newsCorpus, socialCorpus, trendingNow, youtubeCorpus, type Ctx } from "./sources";
 
 const STOP = new Set(
   `a an the and or of for to in on at with from by is are was be it its this that these those you your my our we i me he she they them his her
@@ -79,7 +79,7 @@ export async function discoverCandidates(niche: string, max: number, ctx: Ctx, c
   const year = new Date().getFullYear();
   ctx.log(n ? `Sweeping this week's YouTube, TikTok, Reddit, X, Instagram & news in “${n}”…` : "Sweeping what's breaking right now across Google, YouTube, TikTok, Reddit, X & news…");
 
-  const [ytA, ytB, tiktok, reddit, x, instagram, web, news, hot, rising, ai] = await Promise.all([
+  const [ytA, ytB, tiktok, reddit, x, instagram, web, news, hot, ai] = await Promise.all([
     youtubeCorpus(n || "trending", ctx),
     youtubeCorpus(n ? `${n} trend` : "everyone is talking about", ctx),
     socialCorpus("tiktok", n ? `${n} trend` : "new trend", ctx, 3),
@@ -89,7 +89,6 @@ export async function discoverCandidates(niche: string, max: number, ctx: Ctx, c
     googleCorpus(n ? `${n} trend ${year}` : `viral trend this week`, ctx, "qdr:w"),
     newsCorpus(n ? `${n}` : "viral trend", ctx),
     n ? Promise.resolve([]) : trendingNow(ctx),
-    n ? risingQueries(n, ctx) : Promise.resolve([]),
     aiMode(
       n
         ? `What ${n} topics, formats, challenges and memes are suddenly going viral on TikTok, YouTube, Instagram and X this week? Be specific.`
@@ -109,11 +108,7 @@ export async function discoverCandidates(niche: string, max: number, ctx: Ctx, c
   };
   if (ai.lines.length) corpora.google_ai_mode = ai.lines;
   if (hot.length) corpora.google_trending_now = hot.map((h) => `${h.title} (${h.traffic.toLocaleString("en-US")}+ searches) ${h.news.join(" / ")}`);
-  if (rising.length) {
-    corpora.google_trends_rising = rising.map((r) => `${r.query} (${r.breakout ? "BREAKOUT, >5000%" : `+${r.growth}%`} searches this week)`);
-  }
-  // Rising/breakout searches are the strongest early signal → weigh them like related searches.
-  const related = [...rising.map((r) => r.query), ...web.related];
+  const related = web.related;
   const total = Object.values(corpora).reduce((a, xs) => a + xs.length, 0);
   ctx.log(`Collected ${total} fresh items — ${Object.entries(corpora).map(([k, v]) => `${k.replace(/_/g, " ")} ${v.length}`).join(", ")}`);
   if (!total && !related.length) return [];
@@ -133,7 +128,7 @@ skip evergreen topics and things that peaked long ago.`,
         `${n ? `Creator niche: ${n}` : "Creator niche: any (find what's breaking out right now)"}${creator ? `
 The creator this is for: ${creator}
 Only pick topics this creator could credibly make content about for their audience.` : ""}
-Related searches (Google Trends rising first — BREAKOUT means search growth over 5000% this week): ${related.slice(0, 20).join(" | ") || "(none)"}
+Related searches: ${related.slice(0, 20).join(" | ") || "(none)"}
 This week's content:
 ${lines.join("\n")}
 
@@ -146,7 +141,7 @@ Return {"candidates":[{"term":"...","reason":"one short sentence: what's happeni
       if (unique.length) return unique.slice(0, max);
       ctx.log("AI returned no usable topics; using statistical extraction", "warn");
     } catch (e) {
-      ctx.log(`AI topic extraction failed (${e instanceof Error ? e.message : e}); using statistical extraction`, "warn");
+      ctx.log(`AI topic extraction failed (${shortLlmError(e)}); using statistical extraction`, "warn");
     }
   }
   return heuristicCandidates(n, related, corpora, max);

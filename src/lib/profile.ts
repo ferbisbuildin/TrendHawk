@@ -13,7 +13,7 @@
  *  - x/profile?profileId=  → profile{name, description, stats{followers, tweets}} (no tweets →
  *        recent posts via Google site: search)
  */
-import { chatJSON, llmEnabled } from "./llm";
+import { chatJSON, llmEnabled, shortLlmError } from "./llm";
 import { ageDays, parseCount } from "./parse";
 import { sd } from "./scrapingdog";
 import type { Ctx } from "./sources";
@@ -235,7 +235,7 @@ Return {"niche": "2-4 word core niche usable as a search query (e.g. 'consumer t
         return { ...p, niche: res.niche.trim(), subNiches: (res.subNiches ?? []).map(String).slice(0, 3), style: String(res.style ?? ""), audience: String(res.audience ?? "") };
       }
     } catch (e) {
-      ctx.log(`AI profile analysis failed (${e instanceof Error ? e.message : e}); using keyword analysis`, "warn");
+      ctx.log(`AI profile analysis failed (${shortLlmError(e)}); using keyword analysis`, "warn");
     }
   }
   // Heuristic: most frequent hashtags/keywords.

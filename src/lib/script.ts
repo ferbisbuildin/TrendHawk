@@ -9,7 +9,7 @@
  *  - youtube/transcripts?v=  → transcripts[{text, start, duration, lang}] (HTML-entity encoded)
  *  - youtube/comments?v=     → total_comments, comments[{text, likes "128K", replies, published_date}]
  */
-import { chatJSON, llmEnabled } from "./llm";
+import { chatJSON, llmEnabled, shortLlmError } from "./llm";
 import { ageDays, parseCount } from "./parse";
 import { sd } from "./scrapingdog";
 import { socialFor, type Ctx } from "./sources";
@@ -27,6 +27,14 @@ export interface ReferenceVideo {
   topComments: { text: string; likes: number }[];
 }
 
+export interface InstagramRef {
+  link: string;
+  caption: string;
+  likes: number;
+  comments: number;
+  sampleComments: string[];
+}
+
 export interface ScriptBeat {
   time: string;
   voiceover: string;
@@ -38,9 +46,10 @@ export interface ScriptResult {
   topic: string;
   createdAt: string;
   generatedBy: "llm" | "rules";
-  analysed: { videos: number; comments: number; transcripts: number; tiktoks: number };
+  analysed: { videos: number; comments: number; transcripts: number; tiktoks: number; instagram: number };
   references: ReferenceVideo[];
   tiktoks: { title: string; link: string; plays: number; likes: number }[];
+  instagram: InstagramRef[];
   insights: {
     winningHooks: { line: string; source: string; views: number; whyItWorks: string }[];
     lovedMoments: { quote: string; likes: number; insight: string }[];
@@ -66,6 +75,10 @@ export interface ScriptResult {
 interface RawYTSearch { video_results?: { title?: string; link?: string; views?: string | number; published_date?: string; channel?: { name?: string } }[] }
 interface RawYTVideo { video?: { title?: string; views?: string; likes?: string | null; published_time?: string; description?: string }; comment?: { total?: string } }
 interface RawTranscript { transcripts?: { text?: string; start?: number; duration?: number }[] }
+interface RawIGComments {
+  post?: { url?: string; caption?: string; like_count?: number; comment_count?: number };
+  comments?: { text?: string; like_count?: number }[];
+}
 interface RawComments { total_comments?: number | string; comments?: { text?: string; likes?: string | number }[] }
 
 const decode = (s: string) =>
@@ -77,6 +90,26 @@ const decode = (s: string) =>
     .replace(/&gt;/g, ">")
     .replace(/\s+/g, " ")
     .trim();
+
+const STOPWORDS = new Set(["the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "with", "trend", "trends", "trending", "viral", "hype", "new", "how", "what", "why", "is", "are"]);
+
+/** Key words of a topic (lowercase, no stopwords). */
+function topicWords(topic: string): string[] {
+  return topic
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter((w) => w.length > 1 && !STOPWORDS.has(w));
+}
+
+/** A piece of content is relevant when it contains at least 60% of the topic's key words. */
+export function isRelevant(topic: string, text: string): boolean {
+  const words = topicWords(topic);
+  if (!words.length) return true;
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ");
+  const hits = words.filter((w) => new RegExp(`(^|\\s)${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(` ${t}`)).length;
+  return hits >= Math.max(1, Math.ceil(words.length * 0.6));
+}
 
 export function videoId(link: string): string | null {
   return /[?&]v=([\w-]{11})/.exec(link)?.[1] ?? /youtu\.be\/([\w-]{11})/.exec(link)?.[1] ?? /\/shorts\/([\w-]{11})/.exec(link)?.[1] ?? null;
@@ -94,8 +127,10 @@ async function findReferenceVideos(topic: string, ctx: Ctx, max: number) {
       .map((v) => ({ title: v.title ?? "", link: v.link ?? "", views: parseCount(v.views), age: ageDays(v.published_date), channel: v.channel?.name ?? "", id: videoId(v.link ?? "") }))
       .filter((v) => v.id && !seen.has(v.id) && (seen.add(v.id), true));
   // Prefer this month's best performers, then evergreen top results for the topic.
-  const recent = pick(month?.video_results).sort((a, b) => b.views - a.views);
-  const top = pick(any?.video_results).sort((a, b) => b.views - a.views);
+  // Only study videos that are actually about the topic (YouTube search drifts on long phrases).
+  const relevant = (v: { title: string }) => isRelevant(topic, v.title);
+  const recent = pick(month?.video_results).filter(relevant).sort((a, b) => b.views - a.views);
+  const top = pick(any?.video_results).filter(relevant).sort((a, b) => b.views - a.views);
   return [...recent.slice(0, max), ...top].slice(0, max);
 }
 
@@ -131,6 +166,33 @@ async function studyVideo(v: { title: string; link: string; views: number; age?:
   };
 }
 
+/** Top Instagram posts/Reels on the topic: likes, comment count, caption and real comments (Instagram Comments API). */
+async function studyInstagram(topic: string, ctx: Ctx, max = 2): Promise<InstagramRef[]> {
+  const ig = await socialFor("instagram", topic, ctx, 0).catch(() => null);
+  const links: string[] = [];
+  for (const s of ig?.samples ?? []) {
+    let link = s.link;
+    if (/google\.[^/]+\/url\?/.test(link)) {
+      const r = await sd<{ url?: string }>("google_goto", { url: link }, ctx.meter).catch(() => null);
+      link = r?.url ?? "";
+    }
+    if (/instagram\.com\/(p|reel|reels)\/[\w-]+/.test(link) && !links.includes(link)) links.push(link);
+    if (links.length >= max) break;
+  }
+  const out = await Promise.all(
+    links.map(async (url) => {
+      const r = await sd<RawIGComments>("instagram_comments", { url }, ctx.meter).catch(() => null);
+      if (!r?.post) return null;
+      const sampleComments = (r.comments ?? [])
+        .map((c) => decode(c.text ?? ""))
+        .filter((t) => t.replace(/[^\p{L}\p{N}]/gu, "").length >= 4) // skip emoji-only reactions
+        .slice(0, 8);
+      return { link: url, caption: decode(r.post.caption ?? "").slice(0, 300), likes: Number(r.post.like_count) || 0, comments: Number(r.post.comment_count) || 0, sampleComments };
+    }),
+  );
+  return out.filter((x): x is InstagramRef => x !== null && isRelevant(topic, x.caption));
+}
+
 export async function writeScript(
   topic: string,
   ctx: Ctx,
@@ -141,13 +203,14 @@ export async function writeScript(
   if (!candidates.length) ctx.log("No YouTube videos found for this topic — script will lean on TikTok and comments only", "warn");
   ctx.log(`Studying ${candidates.length} videos: transcripts (hooks), most-liked comments and engagement…`);
 
-  const [references, tiktok] = await Promise.all([
+  const [references, tiktok, instagram] = await Promise.all([
     Promise.all(candidates.map((v) => studyVideo(v, ctx))),
     socialFor("tiktok", topic, ctx, 3).catch(() => null),
+    studyInstagram(topic, ctx),
   ]);
   const tiktoks = [
     ...(tiktok?.posts ?? []).map((p) => ({ title: p.hashtags.map((h) => `#${h}`).join(" "), link: p.url, plays: p.plays, likes: p.likes })),
-    ...(tiktok?.samples ?? []).filter((s) => !(tiktok?.posts ?? []).some((p) => p.url === s.link)).slice(0, 4).map((s) => ({ title: s.title, link: s.link, plays: 0, likes: 0 })),
+    ...(tiktok?.samples ?? []).filter((s) => !(tiktok?.posts ?? []).some((p) => p.url === s.link) && isRelevant(topic, `${s.title} ${s.meta ?? ""}`)).slice(0, 4).map((s) => ({ title: s.title, link: s.link, plays: 0, likes: 0 })),
   ].slice(0, 6);
 
   const analysed = {
@@ -155,10 +218,11 @@ export async function writeScript(
     comments: references.reduce((a, r) => a + r.topComments.length, 0),
     transcripts: references.filter((r) => r.hook).length,
     tiktoks: tiktoks.length,
+    instagram: instagram.length,
   };
-  ctx.log(`Analysed ${analysed.videos} videos (${analysed.transcripts} transcripts), ${analysed.comments} top comments and ${analysed.tiktoks} TikToks`);
+  ctx.log(`Analysed ${analysed.videos} videos (${analysed.transcripts} transcripts), ${analysed.comments} top comments, ${analysed.tiktoks} TikToks and ${analysed.instagram} Instagram posts`);
 
-  const base = { topic, createdAt: new Date().toISOString(), analysed, references, tiktoks };
+  const base = { topic, createdAt: new Date().toISOString(), analysed, references, tiktoks, instagram };
   if (!llmEnabled()) return { ...base, ...ruleScript(topic, references, opts.platform), generatedBy: "rules" };
 
   ctx.log("Writing the script from what's working…");
@@ -176,7 +240,8 @@ ${r.topComments.map((c) => `   - [${c.likes.toLocaleString("en-US")} likes] ${c.
   try {
     const res = await chatJSON<Partial<Pick<ScriptResult, "insights" | "script">>>(
       `You are a viral short-form and YouTube scriptwriter and audience analyst. You study what already works — real hooks from top videos and what viewers say in the most-liked comments — and turn it into a script that will outperform them.
-Ground every insight in the evidence: quote real hook lines and real comments (with their like counts). Never invent quotes or numbers.`,
+Ground every insight in the evidence: quote real hook lines and real comments (with their like counts). Never invent quotes or numbers.
+The script MUST be about the given topic. If some evidence is clearly about something else, ignore it; if there is little evidence, say so in the insights and still write an on-topic script.`,
       `Topic: ${topic}
 ${opts.creator ? `Creator: ${opts.creator}\n` : ""}Target platform: ${opts.platform || "choose the best one for this topic (e.g. YouTube Shorts, TikTok, Instagram Reels, YouTube long-form)"}
 
@@ -185,6 +250,10 @@ ${evidence || "(no YouTube videos found)"}
 
 TikToks on this topic:
 ${tt || "(none)"}
+
+Instagram posts on this topic:
+${instagram.map((p) => `- ${p.likes.toLocaleString("en-US")} likes, ${p.comments.toLocaleString("en-US")} comments — caption: ${p.caption.slice(0, 160)}
+  recent comments: ${p.sampleComments.slice(0, 5).map((c) => `"${c.slice(0, 100)}"`).join("; ") || "(none)"}`).join("\n") || "(none)"}
 
 Return {
  "insights": {
@@ -211,7 +280,7 @@ Return {
     );
     return { ...base, ...normalise(res, topic, references, opts.platform), generatedBy: "llm" };
   } catch (e) {
-    ctx.log(`AI script writing failed (${e instanceof Error ? e.message : e}); built a script from the evidence instead`, "warn");
+    ctx.log(`AI script writing failed (${shortLlmError(e)}); built a script from the evidence instead`, "warn");
     return { ...base, ...ruleScript(topic, references, opts.platform), generatedBy: "rules" };
   }
 }

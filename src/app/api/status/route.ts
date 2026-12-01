@@ -6,7 +6,6 @@ export async function GET() {
   return Response.json({
     scrapingdog: config.scrapingdogKeys.length > 0,
     scrapingdogKeys: keyPoolStatus(),
-    serpApi: Boolean(config.serpApiKey),
     llm: llmEnabled() ? await llmModel() : null,
     llmProviders: llmProviderNames(),
     telegram: Boolean(config.telegramToken && config.telegramChat),

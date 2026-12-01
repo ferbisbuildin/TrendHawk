@@ -15,7 +15,6 @@
  */
 import { ageDays, hostOf, median, parseCount, snippetEngagement } from "./parse";
 import { ScrapingdogError, sd, type CallMeter } from "./scrapingdog";
-import { SerpApiError, serp, serpApiEnabled } from "./serpapi";
 import type { Evidence, GoogleSignal, NewsSignal, SocialPlatform, SocialSignal, TrendsSignal, YouTubeSignal } from "./types";
 
 export type Logger = (msg: string, level?: "info" | "warn") => void;
@@ -90,39 +89,35 @@ function bestLink(r: RawOrganic): string {
   return link || (r.displayed_link ?? "").split(" ")[0];
 }
 
-/* ---------- Google Trends (optional; batched up to 5 terms per call) ---------- */
+/* ---------- Google Trends via Scrapingdog (optional bonus signal; batched up to 5 terms per call) ---------- */
+/**
+ * Scrapingdog's Google Trends endpoints return HTTP 400 on some plans. When that happens we remember it
+ * for a few hours (no pointless calls, no warnings) and measure velocity from content timestamps instead —
+ * Trends is a bonus, not a requirement.
+ */
+let trendsUnavailableUntil = 0;
+
 export async function trendsFor(terms: string[], ctx: Ctx): Promise<Map<string, TrendsSignal>> {
   const out = new Map<string, TrendsSignal>();
-  if (ctx.trendsOk === false) return out;
+  if (ctx.trendsOk === false || Date.now() < trendsUnavailableUntil) {
+    ctx.trendsOk = false;
+    return out;
+  }
   for (let i = 0; i < terms.length; i += 5) {
     const batch = terms.slice(i, i + 5);
     let raw: RawTrends;
     try {
-      raw = serpApiEnabled()
-        ? await serp<RawTrends>(
-            { engine: "google_trends", q: batch.join(","), data_type: "TIMESERIES", date: "today 3-m", geo: ctx.geo || undefined },
-            ctx.meter,
-          )
-        : await sd<RawTrends>(
-            "google_trends",
-            { query: batch.join(","), data_type: "TIMESERIES", date: "today 3-m", geo: ctx.geo || undefined },
-            ctx.meter,
-          );
+      raw = await sd<RawTrends>(
+        "google_trends",
+        { query: batch.join(","), data_type: "TIMESERIES", date: "today 3-m", geo: ctx.geo || undefined },
+        ctx.meter,
+      );
     } catch (e) {
-      const unavailable =
-        (e instanceof ScrapingdogError && e.status === 400) ||
-        (e instanceof SerpApiError && (e.status === 401 || /api key|account|plan|searches/i.test(e.message)));
-      if (unavailable) {
+      if (e instanceof ScrapingdogError && e.status === 400) {
         ctx.trendsOk = false;
-        ctx.log(
-          serpApiEnabled()
-            ? `Google Trends via SerpApi unavailable (${e instanceof Error ? e.message : e}) — measuring velocity from content timestamps instead`
-            : "Google Trends unavailable (set SERPAPI_API_KEY) — measuring velocity from content timestamps instead",
-          "warn",
-        );
+        trendsUnavailableUntil = Date.now() + 6 * 3600_000;
         return out;
       }
-      ctx.log(`Google Trends failed: ${e instanceof Error ? e.message : e}`, "warn");
       continue;
     }
     const timeline = raw?.interest_over_time?.timeline_data ?? [];
@@ -150,39 +145,6 @@ export function summariseSeries(dates: string[], values: number[]): TrendsSignal
   const recentAvg = avg(recent);
   const priorAvg = avg(prior);
   return { dates, values, growth: (recentAvg + 1) / (priorAvg + 1), recentAvg, priorAvg };
-}
-
-/* ---------- Google Trends rising / breakout related searches (SerpApi) ---------- */
-export interface RisingQuery {
-  query: string;
-  /** growth in %, "Breakout" (>5000%) is reported as 5000 */
-  growth: number;
-  breakout: boolean;
-}
-
-interface RawRisingResp {
-  related_queries?: { rising?: { query?: string; value?: string; extracted_value?: number }[] };
-}
-
-/** Searches around a topic that grew the most in the last 7 days — the earliest "breakout" signal. */
-export async function risingQueries(topic: string, ctx: Ctx): Promise<RisingQuery[]> {
-  if (!serpApiEnabled() || ctx.trendsOk === false) return [];
-  try {
-    const raw = await serp<RawRisingResp>(
-      { engine: "google_trends", q: topic, data_type: "RELATED_QUERIES", date: "now 7-d", geo: ctx.geo || undefined },
-      ctx.meter,
-    );
-    return (raw.related_queries?.rising ?? [])
-      .filter((r) => r.query)
-      .map((r) => {
-        const breakout = /breakout/i.test(r.value ?? "");
-        return { query: r.query!.trim(), growth: breakout ? 5000 : Number(r.extracted_value) || parseCount(r.value), breakout };
-      })
-      .slice(0, 15);
-  } catch (e) {
-    ctx.log(`Google Trends rising searches failed: ${e instanceof Error ? e.message : e}`, "warn");
-    return [];
-  }
 }
 
 /* ---------- Google "Trending Now" (public RSS, no key) ---------- */
@@ -269,7 +231,24 @@ async function siteSearch(platform: SocialPlatform, term: string, ctx: Ctx, tbs?
   return lastOk;
 }
 
+const GOOGLE_REDIRECT = /^https?:\/\/(www\.)?google\.[^/]+\/url\?/;
+
+/**
+ * Google often returns opaque google.com/url redirects instead of the post URL. Resolve up to `max`
+ * of them (Scrapingdog's Goto Link Resolver costs 0 credits) so post APIs can be used on them.
+ */
+async function resolveRedirects(results: RawOrganic[], max: number, ctx: Ctx): Promise<void> {
+  const targets = results.filter((r) => GOOGLE_REDIRECT.test(r.link ?? "")).slice(0, max);
+  await Promise.all(
+    targets.map(async (r) => {
+      const res = await safe("Link resolver", ctx, () => sd<{ url?: string }>("google_goto", { url: r.link! }, ctx.meter));
+      if (res?.url && /^https?:\/\//.test(res.url)) r.link = res.url;
+    }),
+  );
+}
+
 const TIKTOK_VIDEO = /^https:\/\/(?:www\.)?tiktok\.com\/@([^/?#]+)\/video\/(\d+)/;
+const X_STATUS = /(?:x|twitter)\.com\/[^/]+\/status\/\d+/;
 
 /** Real post data via the TikTok Post API for direct video links (needs username + post_id). */
 async function tiktokPosts(links: string[], max: number, ctx: Ctx) {
@@ -296,6 +275,11 @@ function postCreatedSecs(p: RawTikTokPost): number {
 export async function socialFor(platform: SocialPlatform, term: string, ctx: Ctx, samplePosts = 2): Promise<SocialSignal | null> {
   const results = await siteSearch(platform, term, ctx, "qdr:m");
   if (results === null) return null;
+  // Unlock real post stats: resolve redirect links when there aren't enough direct post URLs.
+  if ((platform === "tiktok" || platform === "x") && samplePosts > 0) {
+    const direct = results.filter((r) => (platform === "tiktok" ? TIKTOK_VIDEO : X_STATUS).test(r.link ?? "")).length;
+    if (direct < samplePosts) await resolveRedirects(results, Math.min(4, (samplePosts - direct) * 2), ctx);
+  }
 
   const items = results.map((r) => ({ r, age: ageDays(r.date, r.snippet), eng: snippetEngagement(`${r.title ?? ""} ${r.snippet ?? ""}`) }));
   const samples: Evidence[] = items.slice(0, 6).map(({ r, age, eng }) => ({

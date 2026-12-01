@@ -31,7 +31,7 @@ export function llmEnabled() {
   return states.some((s) => !s.dead);
 }
 
-const BLOCK = /(image|tts|audio|embed|vision|guard|whisper|live|native|thinking-exp|nano|robotics|computer|learnlm|gemma|aqa|veo|imagen|lyria|banana|transcribe|search|deep-research|antigravity|omni|prompt-guard|safeguard|distil|compound)/i;
+const BLOCK = /(image|tts|audio|embed|vision|guard|whisper|live|native|thinking-exp|nano|robotics|computer|learnlm|gemma|aqa|veo|imagen|lyria|banana|transcribe|search|deep-research|antigravity|omni|prompt-guard|safeguard|distil|compound|orpheus|allam)/i;
 
 function rank(id: string): number {
   let s = 0;
@@ -41,7 +41,8 @@ function rank(id: string): number {
   const v = /(\d+(?:\.\d+)?)/.exec(id.replace(/^[a-z/-]*?(gemini|llama|gpt-oss|qwen)-/i, ""));
   if (v) s += Math.min(Number(v[1]), 20);
   if (/preview|exp/i.test(id)) s -= 8;
-  if (/lite|mini|small|8b|1b|3b/i.test(id)) s -= 30;
+  if (/lite/i.test(id)) s -= 12; // weaker but separate (often larger) free quota → good fallback
+  if (/mini|small|8b|1b|3b/i.test(id)) s -= 30;
   return s;
 }
 
@@ -52,13 +53,15 @@ async function modelsFor(st: ProviderState): Promise<string[]> {
   try {
     for await (const m of st.client.models.list()) live.push(m.id.replace(/^models\//, ""));
     live = live.filter((id) => !BLOCK.test(id));
+    // OpenRouter lists paid models too — only ever use the free ones.
+    if (st.cfg.name.startsWith("openrouter")) live = live.filter((id) => id.endsWith(":free"));
   } catch {
     live = [];
   }
-  const preferred = st.cfg.models.filter((m) => !live.length || live.includes(m));
+  const preferred = st.cfg.models.filter((m) => (!live.length || live.includes(m)) && (!st.cfg.name.startsWith("openrouter") || m.endsWith(":free")));
   const ranked = live.filter((m) => !preferred.includes(m)).sort((a, b) => rank(b) - rank(a));
-  st.models = [...preferred, ...ranked].slice(0, 4);
-  if (!st.models.length) st.models = st.cfg.models.length ? st.cfg.models : st.cfg.name === "gemini" ? ["gemini-2.5-flash"] : [];
+  st.models = [...preferred, ...ranked].slice(0, 6);
+  if (!st.models.length) st.models = st.cfg.models.length ? st.cfg.models : st.cfg.name.startsWith("gemini") ? ["gemini-2.5-flash"] : [];
   return st.models;
 }
 
@@ -97,18 +100,49 @@ function flattenTools(messages: ChatMessage[]): ChatMessage[] {
 }
 
 function usesReasoningEffort(provider: string, model: string) {
-  return provider === "gemini" || /gpt-oss/i.test(model);
+  return provider.startsWith("gemini") || /gpt-oss/i.test(model);
+}
+
+/**
+ * Free tiers rate-limit per model (e.g. Groq: tokens-per-minute per model), so
+ * cooldowns are tracked per provider+model, honouring the server's retry-after.
+ */
+const modelCool = new Map<string, number>();
+const coolKey = (p: string, m: string) => `${p}/${m}`;
+
+// Keep concurrent LLM calls low so bursts don't blow through per-minute token limits.
+const MAX_INFLIGHT = 2;
+let inflight = 0;
+const waiters: (() => void)[] = [];
+async function llmSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (inflight >= MAX_INFLIGHT) await new Promise<void>((r) => waiters.push(r));
+  inflight++;
+  try {
+    return await fn();
+  } finally {
+    inflight--;
+    waiters.shift()?.();
+  }
+}
+
+/** One-line, human-readable version of an LLM error (no raw JSON dumps in the UI). */
+export function shortLlmError(e: unknown): string {
+  if (e instanceof OpenAI.APIError) {
+    const raw = String(e.message);
+    const why = /rate limit|tokens per minute|TPM/i.test(raw) ? "rate limit" : /quota|RESOURCE_EXHAUSTED|per day/i.test(raw) ? "daily quota used up" : /high demand|overloaded|UNAVAILABLE/i.test(raw) ? "overloaded" : raw.replace(/\s+/g, " ").slice(0, 90);
+    return `HTTP ${e.status ?? "?"} — ${why}`;
+  }
+  return (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 120);
 }
 
 export async function chat(messages: ChatMessage[], tools?: ToolDef[], pin?: ChatPin): Promise<{ message: OpenAI.Chat.Completions.ChatCompletionMessage | undefined; pin: ChatPin }> {
+  return llmSlot(() => chatInner(messages, tools, pin));
+}
+
+async function chatInner(messages: ChatMessage[], tools?: ToolDef[], pin?: ChatPin): Promise<{ message: OpenAI.Chat.Completions.ChatCompletionMessage | undefined; pin: ChatPin }> {
   const hasToolHistory = messages.some((m) => m.role === "tool");
   const attempts: { st: ProviderState; model: string }[] = [];
-  const now = Date.now();
-  const live = states.filter((s) => !s.dead);
-  const ordered = [...live.filter((s) => s.coolUntil <= now), ...live.filter((s) => s.coolUntil > now)];
-  // With a single provider, try more of its models; with several, spread attempts across providers.
-  const perProvider = ordered.length === 1 ? 4 : 2;
-  for (const st of ordered) for (const model of (await modelsFor(st)).slice(0, perProvider)) attempts.push({ st, model });
+  for (const st of states.filter((s) => !s.dead)) for (const model of (await modelsFor(st)).slice(0, 6)) attempts.push({ st, model });
   if (pin) {
     const i = attempts.findIndex((a) => a.st.cfg.name === pin.provider && a.model === pin.model);
     if (i > 0) attempts.unshift(...attempts.splice(i, 1));
@@ -116,35 +150,55 @@ export async function chat(messages: ChatMessage[], tools?: ToolDef[], pin?: Cha
   if (!attempts.length) throw new Error("No LLM provider configured");
 
   let lastErr: unknown;
-  // Two passes: free tiers often recover from a 503/429 spike within seconds.
-  const plan = [...attempts.slice(0, 6), ...attempts.slice(0, 3).map((a) => ({ ...a, wait: true }))] as { st: ProviderState; model: string; wait?: boolean }[];
-  for (const { st, model, wait } of plan) {
-    if (st.dead) continue;
-    if (wait) await new Promise((r) => setTimeout(r, 2500));
-    const samePlace = pin && pin.provider === st.cfg.name && pin.model === model;
-    const msgs = hasToolHistory && !samePlace ? flattenTools(messages) : messages;
-    try {
-      const res = await st.client.chat.completions.create({
-        model,
-        messages: msgs,
-        tools: tools?.length ? tools : undefined,
-        ...(usesReasoningEffort(st.cfg.name, model) ? { reasoning_effort: "low" as const } : {}),
-      });
-      return { message: res.choices[0]?.message, pin: { provider: st.cfg.name, model } };
-    } catch (e) {
-      lastErr = e;
-      const status = e instanceof OpenAI.APIError ? e.status : undefined;
-      if (status === 401 || status === 403) {
-        st.dead = true; // bad key — stop using this provider
-      } else if (status === 429) {
-        st.coolUntil = Date.now() + 30_000;
-      } else if (status === 400 && !/model|decommission|not found|context|too large|tokens/i.test(String((e as Error).message))) {
-        throw e; // a genuine request error — another provider won't fix it
+  // Keep going until an answer or a 2-minute deadline: free tiers recover from per-minute
+  // limits within ~20s, so waiting beats giving up on an AI answer.
+  const deadline = Date.now() + 120_000;
+  for (let pass = 0; Date.now() < deadline; pass++) {
+    if (pass > 0) {
+      const live = attempts.filter((a) => !a.st.dead);
+      if (!live.length) break;
+      const soonest = Math.min(...live.map((a) => modelCool.get(coolKey(a.st.cfg.name, a.model)) ?? 0));
+      if (soonest - Date.now() > 10 * 60_000) break; // everything is out of daily quota — no point waiting
+      const wait = Math.min(25_000, deadline - Date.now(), Math.max(1_500, soonest - Date.now()));
+      if (wait <= 0) break;
+      await new Promise((r) => setTimeout(r, wait));
+    }
+    for (const { st, model } of attempts) {
+      if (st.dead) continue;
+      if ((modelCool.get(coolKey(st.cfg.name, model)) ?? 0) > Date.now()) continue;
+      const samePlace = pin && pin.provider === st.cfg.name && pin.model === model;
+      const msgs = hasToolHistory && !samePlace ? flattenTools(messages) : messages;
+      try {
+        const res = await st.client.chat.completions.create({
+          model,
+          messages: msgs,
+          tools: tools?.length ? tools : undefined,
+          ...(usesReasoningEffort(st.cfg.name, model) ? { reasoning_effort: "low" as const } : {}),
+        });
+        return { message: res.choices[0]?.message, pin: { provider: st.cfg.name, model } };
+      } catch (e) {
+        lastErr = e;
+        const status = e instanceof OpenAI.APIError ? e.status : undefined;
+        const msg = String((e as Error).message);
+        if (process.env.DEBUG_LLM) console.warn(`[llm] ${st.cfg.name}/${model} → ${status ?? "ERR"} ${msg.replace(/\s+/g, " ").slice(0, 300)}`);
+        if (status === 401 || status === 403) {
+          st.dead = true; // bad key — stop using this provider
+        } else if (status === 429) {
+          // Daily quota → park the model for an hour; per-minute limit → honour retry-after.
+          const isDaily = /per day|daily|RESOURCE_EXHAUSTED|exceeded your current quota|PerDay/i.test(msg);
+          const retryAfter = Number((e as InstanceType<typeof OpenAI.APIError>).headers?.get?.("retry-after")) || /try again in ([\d.]+)s/i.exec(msg)?.[1];
+          const ms = isDaily ? 3_600_000 : Math.min(60_000, (Number(retryAfter) || 20) * 1000);
+          modelCool.set(coolKey(st.cfg.name, model), Date.now() + ms);
+        } else if (status === 503 || status === 413 || status === 404) {
+          modelCool.set(coolKey(st.cfg.name, model), Date.now() + (status === 404 ? 3_600_000 : 15_000));
+        } else if (status === 400 && !/model|decommission|not found|context|too large|tokens|tool/i.test(msg)) {
+          throw e; // a genuine request error — another provider won't fix it
+        }
+        // 5xx / timeouts / the above → try the next model or provider
       }
-      // 404 (model gone), 413 (too large for free tier), 5xx, timeouts → try the next model/provider
     }
   }
-  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+  throw lastErr instanceof Error ? lastErr : new Error("all free AI models are rate-limited or out of daily quota right now");
 }
 
 /** Ask for JSON and parse it leniently (models sometimes wrap it in prose/fences). */
@@ -157,7 +211,7 @@ export async function chatJSON<T>(system: string, user: string): Promise<T> {
 }
 
 export function extractJSON<T>(text: string): T {
-  const cleaned = text.replace(/```(?:json)?/gi, "").trim();
+  const cleaned = text.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/```(?:json)?/gi, "").trim();
   try {
     return JSON.parse(cleaned) as T;
   } catch {

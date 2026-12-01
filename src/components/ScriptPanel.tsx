@@ -63,7 +63,7 @@ export function ScriptPanel({ topic, state, onRun }: { topic: string; state?: Sc
     <div className="rise space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs text-mute">
-          Analysed <b className="text-text">{r.analysed.videos}</b> top videos · <b className="text-text">{r.analysed.transcripts}</b> transcripts · <b className="text-text">{r.analysed.comments}</b> most-liked comments · <b className="text-text">{r.analysed.tiktoks}</b> TikToks
+          Analysed <b className="text-text">{r.analysed.videos}</b> top videos · <b className="text-text">{r.analysed.transcripts}</b> transcripts · <b className="text-text">{r.analysed.comments}</b> most-liked comments · <b className="text-text">{r.analysed.tiktoks}</b> TikToks{r.analysed.instagram ? <> · <b className="text-text">{r.analysed.instagram}</b> Instagram posts</> : null}
         </div>
         <button type="button" onClick={onRun} className="text-xs text-mute underline-offset-2 hover:text-hawk hover:underline">
           Regenerate
@@ -173,8 +173,16 @@ export function ScriptPanel({ topic, state, onRun }: { topic: string; state?: Sc
                 <p>{b.voiceover}</p>
                 {(b.onScreen || b.visual) && (
                   <p className="mt-1 text-xs text-mute">
-                    {b.onScreen && <span className="mr-3">🅃 {b.onScreen}</span>}
-                    {b.visual && <span>🎬 {b.visual}</span>}
+                    {b.onScreen && (
+                      <span className="mr-3">
+                        <span className="text-hawk/80">Text:</span> {b.onScreen}
+                      </span>
+                    )}
+                    {b.visual && (
+                      <span>
+                        <span className="text-sky/80">Shot:</span> {b.visual}
+                      </span>
+                    )}
                   </p>
                 )}
               </div>
@@ -203,6 +211,20 @@ export function ScriptPanel({ topic, state, onRun }: { topic: string; state?: Sc
                 <span className="line-clamp-1 hover:text-hawk">{v.title}</span>
                 <span className="text-xs text-mute">
                   {v.channel} · {fmtNum(v.views)} views{v.likes ? ` · ${fmtNum(v.likes)} likes` : ""}{v.comments ? ` · ${fmtNum(v.comments)} comments` : ""}
+                </span>
+              </a>
+            </li>
+          ))}
+          {(r.instagram ?? []).map((p) => (
+            <li key={p.link}>
+              <a href={p.link} target="_blank" rel="noreferrer noopener" className="block rounded-lg p-1.5 text-sm hover:bg-white/5">
+                <span className="line-clamp-1 hover:text-hawk">
+                  <span className="mr-1 font-mono text-[10px] text-[#e1306c]">IG</span>
+                  {p.caption || p.link}
+                </span>
+                <span className="text-xs text-mute">
+                  {fmtNum(p.likes)} likes · {fmtNum(p.comments)} comments
+                  {p.sampleComments[0] ? ` · e.g. “${p.sampleComments[0].slice(0, 60)}”` : ""}
                 </span>
               </a>
             </li>

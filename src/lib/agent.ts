@@ -5,11 +5,11 @@
  * Falls back to a deterministic rule-based brief if no LLM is configured
  * or the LLM misbehaves — a scan never fails because of the LLM.
  */
-import { chat, extractJSON, llmEnabled, type ChatMessage, type ChatPin, type ToolDef } from "./llm";
+import { chat, extractJSON, llmEnabled, shortLlmError, type ChatMessage, type ChatPin, type ToolDef } from "./llm";
 import { googleFor, newsFor, socialFor, trendsFor, youtubeFor, type Ctx } from "./sources";
 import type { Brief, ContentIdea, Evidence, Platform, TrendCandidate } from "./types";
 
-const MAX_TOOL_ROUNDS = 3;
+const MAX_TOOL_ROUNDS = 2;
 const MAX_CALLS_PER_ROUND = 3;
 const PLATFORMS = ["youtube", "tiktok", "instagram", "x", "reddit", "news", "google"] as const;
 
@@ -47,18 +47,28 @@ function tools(trendsOk: boolean): ToolDef[] {
 
 const ev = (e: Evidence) => ({ title: e.title.slice(0, 120), link: e.link, meta: e.meta?.slice(0, 140), ageDays: e.ageDays === undefined ? undefined : Math.round(e.ageDays) });
 
+/** Token-lean summary of a topic's signals (free LLM tiers have small per-minute token budgets). */
 function compactSignals(c: TrendCandidate) {
   const s = c.signals;
+  const short = (e: Evidence) => ({ t: e.title.slice(0, 90), u: e.link, m: e.meta?.slice(0, 70), d: e.ageDays === undefined ? undefined : Math.round(e.ageDays) });
+  const { momentum, ...score } = c.score;
   return {
     topic: c.term,
     whyFlagged: c.reason,
-    score: { ...c.score, momentum: undefined },
-    momentum: c.score.momentum,
-    googleTrends: s.trends && { growthMultiple: +s.trends.growth.toFixed(2), last14: s.trends.values.slice(-14) },
-    google: s.google && { related: s.google.related, top: s.google.top.slice(0, 3).map(ev) },
-    youtube: s.youtube && { ...s.youtube, top: s.youtube.top.slice(0, 5).map(ev) },
-    social: s.social.map((x) => ({ ...x, samples: x.samples.slice(0, 3).map(ev) })),
-    news: s.news && { ...s.news, top: s.news.top.slice(0, 3).map(ev) },
+    score: { ...score, platformsActive: score.platformsActive.join(",") },
+    momentum: momentum.map((m) => `${m.source} ${m.ratio}x (${m.note})`),
+    googleTrends: s.trends && { growth: +s.trends.growth.toFixed(2) },
+    googleRelated: s.google?.related.slice(0, 5),
+    youtube: s.youtube && { month: s.youtube.monthCount, week: s.youtube.weekCount, medianViews: s.youtube.medianViews, maxMonthViews: s.youtube.maxMonthViews, maxViews: s.youtube.maxViews, top: s.youtube.top.slice(0, 3).map(short) },
+    social: s.social.map((x) => ({
+      p: x.platform,
+      month: x.monthCount,
+      week: x.weekCount,
+      maxLikes: x.maxLikes || undefined,
+      posts: x.posts.slice(0, 2).map((p) => ({ views: p.plays, likes: p.likes, perDay: p.playsPerDay, d: p.ageDays })),
+      samples: x.samples.slice(0, 2).map(short),
+    })),
+    news: s.news && { d7: s.news.last7, d30: s.news.last30, y: s.news.last365, top: s.news.top.slice(0, 2).map(short) },
   };
 }
 
@@ -164,11 +174,11 @@ export async function investigate(c: TrendCandidate, ctx: Ctx, step: (s: string)
           return { id: call.id, out: out ?? { error: "no data returned" } };
         }),
       );
-      for (const r of results) messages.push({ role: "tool", tool_call_id: r.id, content: JSON.stringify(r.out).slice(0, 6000) });
+      for (const r of results) messages.push({ role: "tool", tool_call_id: r.id, content: JSON.stringify(r.out).slice(0, 2500) });
       if (round === MAX_TOOL_ROUNDS - 1) messages.push({ role: "user", content: `Tool budget used. Write the final brief now.\n${BRIEF_SPEC}` });
     }
   } catch (e) {
-    ctx.log(`AI brief for "${c.term}" failed, used rule-based brief: ${e instanceof Error ? e.message : e}`, "warn");
+    ctx.log(`AI brief for "${c.term}" failed (${shortLlmError(e)}) — used a rule-based brief`, "warn");
   }
   return ruleBrief(c);
 }

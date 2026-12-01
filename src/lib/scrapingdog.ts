@@ -15,6 +15,8 @@ export const ENDPOINTS = {
   youtube_comments: { path: "youtube/comments", credits: 5 },
   youtube_transcripts: { path: "youtube/transcripts", credits: 5 },
   x_post: { path: "x/post", credits: 5 },
+  google_goto: { path: "google_goto", credits: 0 },
+  instagram_comments: { path: "instagram/comments", credits: 15 },
   instagram_profile: { path: "instagram/profile", credits: 15 },
   youtube_channel: { path: "youtube/channel", credits: 5 },
   tiktok_profile: { path: "tiktok/profile", credits: 5 },

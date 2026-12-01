@@ -13,6 +13,7 @@ import { chatJSON, llmEnabled, shortLlmError } from "./llm";
 import { ageDays, parseCount } from "./parse";
 import { sd } from "./scrapingdog";
 import { socialFor, type Ctx } from "./sources";
+import { quoteAppearsIn, sanitizeUntrusted, untrustedBlock, UNTRUSTED_NOTICE } from "./untrusted";
 
 export interface ReferenceVideo {
   title: string;
@@ -226,34 +227,41 @@ export async function writeScript(
   if (!llmEnabled()) return { ...base, ...ruleScript(topic, references, opts.platform), generatedBy: "rules" };
 
   ctx.log("Writing the script from what's working…");
+  const u = sanitizeUntrusted;
   const evidence = references
     .map(
       (r, i) =>
-        `VIDEO ${i + 1}: "${r.title}" by ${r.channel} — ${r.views.toLocaleString("en-US")} views, ${r.likes.toLocaleString("en-US")} likes, ${r.comments.toLocaleString("en-US")} comments${r.ageDays !== undefined ? `, ${Math.round(r.ageDays)} days old` : ""}
-  First 30 seconds (hook): ${r.hook || "(no transcript)"}
+        `VIDEO ${i + 1}: "${u(r.title, 160)}" by ${u(r.channel, 60)} — ${r.views.toLocaleString("en-US")} views, ${r.likes.toLocaleString("en-US")} likes, ${r.comments.toLocaleString("en-US")} comments${r.ageDays !== undefined ? `, ${Math.round(r.ageDays)} days old` : ""}
+  First 30 seconds (hook): ${u(r.hook, 600) || "(no transcript)"}
   Most-liked comments:
-${r.topComments.map((c) => `   - [${c.likes.toLocaleString("en-US")} likes] ${c.text}`).join("\n") || "   (none)"}`,
+${r.topComments.map((c) => `   - [${c.likes.toLocaleString("en-US")} likes] ${u(c.text, 300)}`).join("\n") || "   (none)"}`,
     )
     .join("\n\n");
-  const tt = tiktoks.map((t) => `- ${t.title}${t.plays ? ` (${t.plays.toLocaleString("en-US")} plays, ${t.likes.toLocaleString("en-US")} likes)` : ""}`).join("\n");
+  const tt = tiktoks.map((t) => `- ${u(t.title, 160)}${t.plays ? ` (${t.plays.toLocaleString("en-US")} plays, ${t.likes.toLocaleString("en-US")} likes)` : ""}`).join("\n");
+  const ig = instagram
+    .map(
+      (p) => `- ${p.likes.toLocaleString("en-US")} likes, ${p.comments.toLocaleString("en-US")} comments — caption: ${u(p.caption, 160)}
+  recent comments: ${p.sampleComments.slice(0, 5).map((c) => `"${u(c, 100)}"`).join("; ") || "(none)"}`,
+    )
+    .join("\n");
 
   try {
     const res = await chatJSON<Partial<Pick<ScriptResult, "insights" | "script">>>(
       `You are a viral short-form and YouTube scriptwriter and audience analyst. You study what already works — real hooks from top videos and what viewers say in the most-liked comments — and turn it into a script that will outperform them.
 Ground every insight in the evidence: quote real hook lines and real comments (with their like counts). Never invent quotes or numbers.
-The script MUST be about the given topic. If some evidence is clearly about something else, ignore it; if there is little evidence, say so in the insights and still write an on-topic script.`,
+The script MUST be about the given topic. If some evidence is clearly about something else, ignore it; if there is little evidence, say so in the insights and still write an on-topic script.
+${UNTRUSTED_NOTICE}`,
       `Topic: ${topic}
-${opts.creator ? `Creator: ${opts.creator}\n` : ""}Target platform: ${opts.platform || "choose the best one for this topic (e.g. YouTube Shorts, TikTok, Instagram Reels, YouTube long-form)"}
+${opts.creator ? `Creator:\n${untrustedBlock(opts.creator)}\n` : ""}Target platform: ${opts.platform || "choose the best one for this topic (e.g. YouTube Shorts, TikTok, Instagram Reels, YouTube long-form)"}
 
 EVIDENCE — top videos on this topic:
-${evidence || "(no YouTube videos found)"}
+${untrustedBlock(evidence || "(no YouTube videos found)")}
 
 TikToks on this topic:
-${tt || "(none)"}
+${untrustedBlock(tt || "(none)")}
 
 Instagram posts on this topic:
-${instagram.map((p) => `- ${p.likes.toLocaleString("en-US")} likes, ${p.comments.toLocaleString("en-US")} comments — caption: ${p.caption.slice(0, 160)}
-  recent comments: ${p.sampleComments.slice(0, 5).map((c) => `"${c.slice(0, 100)}"`).join("; ") || "(none)"}`).join("\n") || "(none)"}
+${untrustedBlock(ig || "(none)")}
 
 Return {
  "insights": {
@@ -278,25 +286,56 @@ Return {
  }
 }`,
     );
-    return { ...base, ...normalise(res, topic, references, opts.platform), generatedBy: "llm" };
+    return { ...base, ...normalise(res, topic, references, opts.platform, instagram), generatedBy: "llm" };
   } catch (e) {
     ctx.log(`AI script writing failed (${shortLlmError(e)}); built a script from the evidence instead`, "warn");
     return { ...base, ...ruleScript(topic, references, opts.platform), generatedBy: "rules" };
   }
 }
 
-function normalise(r: Partial<Pick<ScriptResult, "insights" | "script">>, topic: string, refs: ReferenceVideo[], platform?: string): Pick<ScriptResult, "insights" | "script"> {
+/** Every piece of third-party text a quote may legitimately come from: raw and as-sanitised for the prompt. */
+const withSanitised = (texts: string[], max: number) => texts.flatMap((t) => [t, sanitizeUntrusted(t, max)]);
+
+/**
+ * Keep only items whose quoted text really occurs in the evidence we collected —
+ * the model must not be able to launder invented (or injected) "quotes" into the UI.
+ */
+export function keepVerified<T>(items: T[], quoteOf: (item: T) => string, sources: string[]): T[] {
+  return items.filter((it) => quoteAppearsIn(quoteOf(it), sources));
+}
+
+/** Real comments we collected (YouTube top comments + Instagram sample comments). */
+export function collectedComments(refs: ReferenceVideo[], instagram: InstagramRef[] = []): string[] {
+  return withSanitised([...refs.flatMap((r) => r.topComments.map((c) => c.text)), ...instagram.flatMap((p) => p.sampleComments)], 300);
+}
+
+/** Real transcript hooks (first 30s of each reference video). */
+export function collectedHooks(refs: ReferenceVideo[]): string[] {
+  return withSanitised(refs.map((r) => r.hook).filter(Boolean), 600);
+}
+
+export function normalise(
+  r: Partial<Pick<ScriptResult, "insights" | "script">>,
+  topic: string,
+  refs: ReferenceVideo[],
+  platform?: string,
+  instagram: InstagramRef[] = [],
+): Pick<ScriptResult, "insights" | "script"> {
   const fb = ruleScript(topic, refs, platform);
   const str = (x: unknown, d = "") => (typeof x === "string" && x.trim() ? x.trim() : d);
   const strs = (x: unknown, n: number) => (Array.isArray(x) ? x.map((v) => String(v).trim()).filter(Boolean).slice(0, n) : []);
   const i = r.insights ?? ({} as Partial<ScriptResult["insights"]>);
   const s = r.script ?? ({} as Partial<ScriptResult["script"]>);
-  const hooks = Array.isArray(i.winningHooks)
-    ? i.winningHooks.filter((h) => h && str(h.line)).slice(0, 4).map((h) => ({ line: str(h.line), source: str(h.source), views: Number(h.views) || 0, whyItWorks: str(h.whyItWorks) }))
-    : [];
-  const loved = Array.isArray(i.lovedMoments)
-    ? i.lovedMoments.filter((m) => m && str(m.quote)).slice(0, 5).map((m) => ({ quote: str(m.quote), likes: Number(m.likes) || 0, insight: str(m.insight) }))
-    : [];
+  const hooks = keepVerified(
+    Array.isArray(i.winningHooks) ? i.winningHooks.filter((h) => h && str(h.line)).map((h) => ({ line: str(h.line), source: str(h.source), views: Number(h.views) || 0, whyItWorks: str(h.whyItWorks) })) : [],
+    (h) => h.line,
+    collectedHooks(refs),
+  ).slice(0, 4);
+  const loved = keepVerified(
+    Array.isArray(i.lovedMoments) ? i.lovedMoments.filter((m) => m && str(m.quote)).map((m) => ({ quote: str(m.quote), likes: Number(m.likes) || 0, insight: str(m.insight) })) : [],
+    (m) => m.quote,
+    collectedComments(refs, instagram),
+  ).slice(0, 5);
   const beats = Array.isArray(s.beats)
     ? s.beats.filter((b) => b && str(b.voiceover)).slice(0, 12).map((b) => ({ time: str(b.time), voiceover: str(b.voiceover), onScreen: str(b.onScreen), visual: str(b.visual) }))
     : [];

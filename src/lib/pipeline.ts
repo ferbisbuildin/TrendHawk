@@ -1,5 +1,3 @@
-import fs from "node:fs/promises";
-import path from "node:path";
 import { investigate } from "./agent";
 import { config } from "./config";
 import { discoverCandidates } from "./discover";
@@ -8,7 +6,11 @@ import { notifyTelegram } from "./notify";
 import { analyseProfile, creatorContextOf, fetchProfile, parseProfileInput, type CreatorProfile } from "./profile";
 import { scoreSignals } from "./score";
 import { googleFor, newsFor, socialFor, trendsFor, youtubeFor, type Ctx } from "./sources";
+import { saveScan } from "./store";
 import type { ScanEvent, ScanResult, Signals, SocialSignal, TrendCandidate } from "./types";
+
+// Scan history lives in ./store (Supabase with local-disk fallback); re-exported for existing importers.
+export { getScan, listScans, saveScan, type ScanSummary } from "./store";
 
 export interface ScanRequest {
   mode: "discover" | "track" | "profile";
@@ -146,63 +148,4 @@ export async function runScan(req: ScanRequest, emit: (e: ScanEvent) => void): P
     message: `Done in ${Math.round(scan.durationMs / 1000)}s — ${scan.apiCalls} API calls (~${scan.credits} credits), ${scan.cacheHits} served from cache`,
   });
   return scan;
-}
-
-const scansDir = () => path.join(config.dataDir, "scans");
-
-export async function saveScan(scan: ScanResult) {
-  try {
-    await fs.mkdir(scansDir(), { recursive: true });
-    await fs.writeFile(path.join(scansDir(), `${scan.id}.json`), JSON.stringify(scan));
-  } catch {
-    /* history is best-effort */
-  }
-}
-
-export interface ScanSummary {
-  id: string;
-  createdAt: string;
-  mode: ScanResult["mode"];
-  input: string;
-  geo: string;
-  top: { term: string; score: number; stage: string }[];
-}
-
-export async function listScans(limit = 20): Promise<ScanSummary[]> {
-  let files: string[];
-  try {
-    files = (await fs.readdir(scansDir())).filter((f) => f.endsWith(".json"));
-  } catch {
-    return [];
-  }
-  const scans = await Promise.all(
-    files.map(async (f) => {
-      try {
-        return JSON.parse(await fs.readFile(path.join(scansDir(), f), "utf8")) as ScanResult;
-      } catch {
-        return null;
-      }
-    }),
-  );
-  return scans
-    .filter((s): s is ScanResult => !!s?.createdAt)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, limit)
-    .map((s) => ({
-      id: s.id,
-      createdAt: s.createdAt,
-      mode: s.mode,
-      input: s.input,
-      geo: s.geo,
-      top: s.candidates.slice(0, 3).map((c) => ({ term: c.term, score: c.score.total, stage: c.score.stage })),
-    }));
-}
-
-export async function getScan(id: string): Promise<ScanResult | null> {
-  if (!/^[a-z0-9-]{1,40}$/i.test(id)) return null;
-  try {
-    return JSON.parse(await fs.readFile(path.join(scansDir(), `${id}.json`), "utf8")) as ScanResult;
-  } catch {
-    return null;
-  }
 }

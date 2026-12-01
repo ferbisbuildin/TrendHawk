@@ -1,4 +1,4 @@
-import { getScan } from "@/lib/pipeline";
+import { getScan } from "@/lib/store";
 
 export async function GET(_req: Request, ctx: RouteContext<"/api/scans/[id]">) {
   const { id } = await ctx.params;

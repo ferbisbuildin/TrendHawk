@@ -5,6 +5,7 @@
  */
 import { chatJSON, llmEnabled, shortLlmError } from "./llm";
 import { aiMode, googleCorpus, newsCorpus, socialCorpus, trendingNow, youtubeCorpus, type Ctx } from "./sources";
+import { sanitizeUntrusted, untrustedBlock, UNTRUSTED_NOTICE } from "./untrusted";
 
 const STOP = new Set(
   `a an the and or of for to in on at with from by is are was be it its this that these those you your my our we i me he she they them his her
@@ -116,7 +117,7 @@ export async function discoverCandidates(niche: string, max: number, ctx: Ctx, c
 
   if (llmEnabled()) {
     try {
-      const lines = Object.entries(corpora).flatMap(([src, xs]) => xs.slice(0, 20).map((t) => `[${src}] ${t.slice(0, 220)}`));
+      const lines = Object.entries(corpora).flatMap(([src, xs]) => xs.slice(0, 20).map((t) => `[${src}] ${sanitizeUntrusted(t, 220)}`).filter((l) => !l.endsWith("] ")));
       const res = await chatJSON<{ candidates: { term: string; reason: string }[] }>(
         `You are TrendHawk, a trend scout for YouTubers, TikTokers and influencers (new and established).
 Your job: from this week's raw content, find BREAKOUT TOPICS a creator could make a video about right now — things that suddenly
@@ -125,13 +126,16 @@ launch and the content wave around it ("GTA 6 clipping", "GTA 6 map leak"), a ne
 a challenge, meme or sound, a viral news story, a technique or tool everyone is trying.
 Rules: each term must be a specific, searchable phrase of 1-6 words; no generic categories ("gaming news", "fitness tips");
 no duplicates or near-duplicates; prefer topics that show up in more than one source and look new or accelerating;
-skip evergreen topics and things that peaked long ago.`,
+skip evergreen topics and things that peaked long ago.
+${UNTRUSTED_NOTICE}`,
         `${n ? `Creator niche: ${n}` : "Creator niche: any (find what's breaking out right now)"}${creator ? `
-The creator this is for: ${creator}
+The creator this is for:
+${untrustedBlock(creator)}
 Only pick topics this creator could credibly make content about for their audience.` : ""}
-Related searches: ${related.slice(0, 20).join(" | ") || "(none)"}
+Related searches:
+${untrustedBlock(related.slice(0, 20).map((r) => sanitizeUntrusted(r, 80)).filter(Boolean).join(" | ") || "(none)")}
 This week's content:
-${lines.join("\n")}
+${untrustedBlock(lines.join("\n"))}
 
 Return {"candidates":[{"term":"...","reason":"one short sentence: what's happening and which sources show it"}]} with up to ${max} items, most promising first.`,
       );

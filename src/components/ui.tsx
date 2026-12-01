@@ -49,14 +49,22 @@ export function PlatformDot({ p, dim = false }: { p: Platform; dim?: boolean }) 
   );
 }
 
-/** TrendHawk mark: a hawk inside radar rings. `ink` is the mark colour (black inside the white logo circle). */
-export function HawkMark({ className = "h-8 w-8", ink = "#000" }: { className?: string; ink?: string }) {
+/** Path data for the logo monogram (40×40 box). Keep in sync with src/app/icon.svg (the favicon). */
+const LOGO_T = "M5 12h12v4h-4v12h-4V16H5z";
+const LOGO_H = "M19 12h4v6h4.5v-6h4v16h-4v-6.5H23V28h-4z";
+/** Baseline-anchored 12° italic slant for the "H" (top leans right, baseline stays put). */
+const LOGO_H_SLANT = "translate(5.95 0) skewX(-12)";
+
+/**
+ * TrendHawk logo mark — the monogram of the "**Trend*Hawk***" wordmark (logo.md):
+ * a bold upright "T" (Trend) and a bold-italic "H" (Hawk). In the header the "H"
+ * slants into italic on load (`.mark-h` in globals.css), the "motion" in the motion logo.
+ */
+export function LogoMark({ className, ink = "#000" }: { className?: string; ink?: string }) {
   return (
     <svg viewBox="0 0 40 40" className={className} aria-hidden>
-      <circle cx="20" cy="20" r="18" fill="none" stroke={ink} strokeOpacity="0.25" strokeWidth="1.5" />
-      <circle cx="20" cy="20" r="11" fill="none" stroke={ink} strokeOpacity="0.25" strokeWidth="1.5" />
-      <path d="M8 22c5-1 8-5 12-11 1 5 3 8 12 10-6 1-9 3-12 8-2-4-6-6-12-7z" fill={ink} />
-      <circle cx="21.5" cy="17" r="1.3" fill={ink === "#000" ? "#fff" : "#000"} />
+      <path d={LOGO_T} fill={ink} />
+      <path className="mark-h" d={LOGO_H} fill={ink} transform={LOGO_H_SLANT} />
     </svg>
   );
 }

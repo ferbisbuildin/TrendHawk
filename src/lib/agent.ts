@@ -8,6 +8,7 @@
 import { chat, extractJSON, llmEnabled, shortLlmError, type ChatMessage, type ChatPin, type ToolDef } from "./llm";
 import { googleFor, newsFor, socialFor, trendsFor, youtubeFor, type Ctx } from "./sources";
 import type { Brief, ContentIdea, Evidence, Platform, TrendCandidate } from "./types";
+import { sanitizeUntrusted, untrustedBlock, UNTRUSTED_NOTICE } from "./untrusted";
 
 const MAX_TOOL_ROUNDS = 2;
 const MAX_CALLS_PER_ROUND = 3;
@@ -45,20 +46,22 @@ function tools(trendsOk: boolean): ToolDef[] {
   return t;
 }
 
-const ev = (e: Evidence) => ({ title: e.title.slice(0, 120), link: e.link, meta: e.meta?.slice(0, 140), ageDays: e.ageDays === undefined ? undefined : Math.round(e.ageDays) });
+/** Links are kept (the model cites them) but stripped of anything that could break out of the data block. */
+const safeLink = (l: string) => l.replace(/[\s<>"`]/g, "").slice(0, 300);
+const ev = (e: Evidence) => ({ title: sanitizeUntrusted(e.title, 120), link: safeLink(e.link), meta: e.meta === undefined ? undefined : sanitizeUntrusted(e.meta, 140), ageDays: e.ageDays === undefined ? undefined : Math.round(e.ageDays) });
 
 /** Token-lean summary of a topic's signals (free LLM tiers have small per-minute token budgets). */
 function compactSignals(c: TrendCandidate) {
   const s = c.signals;
-  const short = (e: Evidence) => ({ t: e.title.slice(0, 90), u: e.link, m: e.meta?.slice(0, 70), d: e.ageDays === undefined ? undefined : Math.round(e.ageDays) });
+  const short = (e: Evidence) => ({ t: sanitizeUntrusted(e.title, 90), u: safeLink(e.link), m: e.meta === undefined ? undefined : sanitizeUntrusted(e.meta, 70), d: e.ageDays === undefined ? undefined : Math.round(e.ageDays) });
   const { momentum, ...score } = c.score;
   return {
-    topic: c.term,
-    whyFlagged: c.reason,
+    topic: sanitizeUntrusted(c.term, 80),
+    whyFlagged: c.reason === undefined ? undefined : sanitizeUntrusted(c.reason, 200),
     score: { ...score, platformsActive: score.platformsActive.join(",") },
     momentum: momentum.map((m) => `${m.source} ${m.ratio}x (${m.note})`),
     googleTrends: s.trends && { growth: +s.trends.growth.toFixed(2) },
-    googleRelated: s.google?.related.slice(0, 5),
+    googleRelated: s.google?.related.slice(0, 5).map((r) => sanitizeUntrusted(r, 80)),
     youtube: s.youtube && { month: s.youtube.monthCount, week: s.youtube.weekCount, medianViews: s.youtube.medianViews, maxMonthViews: s.youtube.maxMonthViews, maxViews: s.youtube.maxViews, top: s.youtube.top.slice(0, 3).map(short) },
     social: s.social.map((x) => ({
       p: x.platform,
@@ -103,7 +106,8 @@ For one topic, judge: is it genuinely breaking out right now, how crowded is it 
 You can pull more live evidence with tools. Use at most ${MAX_TOOL_ROUNDS} rounds and only when it changes your advice — e.g. find the specific sub-angle people are searching, check which platform it is hottest on, see what the top recent videos already did so you can suggest a gap.
 Momentum ratios: >1 = accelerating (share of content from the last 7 days above the steady-state 23%), ~1 = steady, <1 = slowing.
 Opportunity score: high = few creators have covered it yet. Demand score: high = recent videos/posts on it are getting real views.
-Be concrete and honest: cite specific numbers from the data; if the signal is weak, say so and lower confidence. Only cite links that appear in the data.`;
+Be concrete and honest: cite specific numbers from the data; if the signal is weak, say so and lower confidence. Only cite links that appear in the data.
+${UNTRUSTED_NOTICE} This applies to tool results too.`;
 
 const BRIEF_SPEC = `Final answer: ONLY a JSON object (no markdown):
 {"headline": "punchy one-line verdict for a creator",
@@ -125,11 +129,11 @@ export async function investigate(c: TrendCandidate, ctx: Ctx, step: (s: string)
 
   const toolDefs = tools(ctx.trendsOk === true);
   const forCreator = creator
-    ? `You are advising this specific creator. Tailor platforms, formats, hooks and ideas to their style and audience, and add a "fit" field to the JSON (1-2 sentences: why this topic suits them and the angle only they can take):\n${creator}\n\n`
+    ? `You are advising this specific creator. Tailor platforms, formats, hooks and ideas to their style and audience, and add a "fit" field to the JSON (1-2 sentences: why this topic suits them and the angle only they can take):\n${untrustedBlock(creator)}\n\n`
     : "";
   const messages: ChatMessage[] = [
     { role: "system", content: SYSTEM },
-    { role: "user", content: `${forCreator}Topic signals (live data):\n${JSON.stringify(compactSignals(c))}\n\nInvestigate if useful, then write the creator brief.\n${BRIEF_SPEC}` },
+    { role: "user", content: `${forCreator}Topic signals (live data):\n${untrustedBlock(JSON.stringify(compactSignals(c)))}\n\nInvestigate if useful, then write the creator brief.\n${BRIEF_SPEC}` },
   ];
 
   try {
@@ -174,7 +178,7 @@ export async function investigate(c: TrendCandidate, ctx: Ctx, step: (s: string)
           return { id: call.id, out: out ?? { error: "no data returned" } };
         }),
       );
-      for (const r of results) messages.push({ role: "tool", tool_call_id: r.id, content: JSON.stringify(r.out).slice(0, 2500) });
+      for (const r of results) messages.push({ role: "tool", tool_call_id: r.id, content: untrustedBlock(JSON.stringify(r.out).slice(0, 2500)) });
       if (round === MAX_TOOL_ROUNDS - 1) messages.push({ role: "user", content: `Tool budget used. Write the final brief now.\n${BRIEF_SPEC}` });
     }
   } catch (e) {

@@ -17,6 +17,7 @@ import { chatJSON, llmEnabled, shortLlmError } from "./llm";
 import { ageDays, parseCount } from "./parse";
 import { sd } from "./scrapingdog";
 import type { Ctx } from "./sources";
+import { sanitizeUntrusted, untrustedBlock, UNTRUSTED_NOTICE } from "./untrusted";
 
 export type CreatorPlatform = "instagram" | "tiktok" | "youtube" | "x";
 
@@ -215,16 +216,18 @@ const STOP = new Set("the a an and or of to in on for with my your our is are th
 
 /** Work out the creator's niche, sub-niches, style and audience from their profile + posts. */
 export async function analyseProfile(p: Omit<CreatorProfile, "niche" | "subNiches" | "style" | "audience">, ctx: Ctx): Promise<CreatorProfile> {
-  const postLines = p.posts.slice(0, 15).map((x) => `- [${x.format ?? "post"}${x.views ? `, ${x.views.toLocaleString("en-US")} views` : ""}${x.ageDays !== undefined ? `, ${Math.round(x.ageDays)}d ago` : ""}] ${x.title.slice(0, 200)} ${x.hashtags.map((h) => `#${h}`).join(" ")}`);
+  const u = sanitizeUntrusted;
+  const postLines = p.posts.slice(0, 15).map((x) => `- [${u(x.format ?? "post", 20)}${x.views ? `, ${x.views.toLocaleString("en-US")} views` : ""}${x.ageDays !== undefined ? `, ${Math.round(x.ageDays)}d ago` : ""}] ${u(x.title, 200)} ${u(x.hashtags.map((h) => `#${h}`).join(" "), 200)}`);
   if (llmEnabled()) {
     try {
       const res = await chatJSON<{ niche: string; subNiches: string[]; style: string; audience: string }>(
-        "You analyse social media creators for a trend-scouting tool. Be specific and concise.",
-        `Platform: ${p.platform}\nName: ${p.name} (@${p.handle}), ${p.followers.toLocaleString("en-US")} followers${p.category ? `, category: ${p.category}` : ""}
-Bio: ${p.bio || "(none)"}
-Channel keywords: ${p.keywords.join(", ") || "(none)"}
+        `You analyse social media creators for a trend-scouting tool. Be specific and concise.\n${UNTRUSTED_NOTICE}`,
+        `Platform: ${p.platform}
+${untrustedBlock(`Name: ${u(p.name, 80)} (@${u(p.handle, 60)}), ${p.followers.toLocaleString("en-US")} followers${p.category ? `, category: ${u(p.category, 60)}` : ""}
+Bio: ${u(p.bio, 400) || "(none)"}
+Channel keywords: ${u(p.keywords.join(", "), 300) || "(none)"}
 Recent posts:
-${postLines.join("\n") || "(none found)"}
+${postLines.join("\n") || "(none found)"}`)}
 
 Return {"niche": "2-4 word core niche usable as a search query (e.g. 'consumer tech reviews', 'budget home cooking')",
 "subNiches": ["2-3 narrower search-friendly sub-niches they cover"],
@@ -255,12 +258,14 @@ Return {"niche": "2-4 word core niche usable as a search query (e.g. 'consumer t
 
 /** Short text description of a creator, given to the LLM to personalise topics, briefs and scripts. */
 export function creatorContextOf(p: CreatorProfile): string {
+  // Every field here is third-party (or derived from third-party) text — sanitise it; callers wrap it in <untrusted_data>.
+  const u = sanitizeUntrusted;
   return [
-    `${p.name} (@${p.handle.replace(/^@/, "")}) on ${p.platform}, ${p.followers.toLocaleString("en-US")} followers.`,
-    `Niche: ${p.niche}${p.subNiches.length ? ` (also: ${p.subNiches.join(", ")})` : ""}.`,
-    p.style && `Style: ${p.style}`,
-    p.audience && `Audience: ${p.audience}`,
-    p.posts.length ? `Recent posts: ${p.posts.slice(0, 6).map((x) => `"${x.title.slice(0, 80)}"`).join("; ")}` : "",
+    `${u(p.name, 80)} (@${u(p.handle.replace(/^@/, ""), 60)}) on ${p.platform}, ${p.followers.toLocaleString("en-US")} followers.`,
+    `Niche: ${u(p.niche, 80)}${p.subNiches.length ? ` (also: ${u(p.subNiches.join(", "), 200)})` : ""}.`,
+    p.style && `Style: ${u(p.style, 300)}`,
+    p.audience && `Audience: ${u(p.audience, 300)}`,
+    p.posts.length ? `Recent posts: ${p.posts.slice(0, 6).map((x) => `"${u(x.title, 80)}"`).join("; ")}` : "",
   ]
     .filter(Boolean)
     .join("\n");

@@ -58,3 +58,6 @@ _tmp_*
 
 # local test scratch files
 _tmp_*
+
+.vercel
+.env*

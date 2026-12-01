@@ -67,6 +67,10 @@ export const config = {
 
   llmProviders: llmProviders(),
 
+  /** Supabase PostgREST scan-history store (falls back to dataDir when unset or unreachable). */
+  supabaseUrl: env("SUPABASE_URL").replace(/\/+$/, ""),
+  supabaseKey: env("SUPABASE_SERVICE_ROLE_KEY"),
+
   telegramToken: env("TELEGRAM_BOT_TOKEN"),
   telegramChat: env("TELEGRAM_CHAT_ID"),
 };

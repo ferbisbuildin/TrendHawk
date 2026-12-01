@@ -70,6 +70,15 @@ interface RawXPost {
   entities?: { hashtags?: (string | { text?: string })[] };
 }
 
+/** For per-post enrichment (one deleted/private post is normal): fail silently, the scan carries on. */
+async function quiet<T>(fn: () => Promise<T>): Promise<T | null> {
+  try {
+    return await fn();
+  } catch {
+    return null;
+  }
+}
+
 async function safe<T>(label: string, ctx: Ctx, fn: () => Promise<T>): Promise<T | null> {
   try {
     return await fn();
@@ -241,7 +250,7 @@ async function resolveRedirects(results: RawOrganic[], max: number, ctx: Ctx): P
   const targets = results.filter((r) => GOOGLE_REDIRECT.test(r.link ?? "")).slice(0, max);
   await Promise.all(
     targets.map(async (r) => {
-      const res = await safe("Link resolver", ctx, () => sd<{ url?: string }>("google_goto", { url: r.link! }, ctx.meter));
+      const res = await quiet(() => sd<{ url?: string }>("google_goto", { url: r.link! }, ctx.meter));
       if (res?.url && /^https?:\/\//.test(res.url)) r.link = res.url;
     }),
   );
@@ -259,7 +268,7 @@ async function tiktokPosts(links: string[], max: number, ctx: Ctx) {
   const out = await Promise.all(
     targets.map(async ({ url, m }) => ({
       url,
-      p: await safe("TikTok post", ctx, () => sd<RawTikTokPost>("tiktok_post", { username: decodeURIComponent(m[1]), post_id: m[2] }, ctx.meter)),
+      p: await quiet(() => sd<RawTikTokPost>("tiktok_post", { username: decodeURIComponent(m[1]), post_id: m[2] }, ctx.meter)),
     })),
   );
   return out.filter((x): x is { url: string; p: RawTikTokPost } => x.p !== null);
@@ -313,7 +322,7 @@ export async function socialFor(platform: SocialPlatform, term: string, ctx: Ctx
   if (platform === "x" && samplePosts > 0) {
     // Real view/like counts via the X Post API (live shape: views, likes, created_at "Sun Nov 29 23:39:23 +0000 2026").
     const ids = [...new Set(results.map((r) => /(?:x|twitter)\.com\/[^/]+\/status\/(\d+)/.exec(r.link ?? "")?.[1]).filter((x): x is string => !!x))].slice(0, samplePosts);
-    const fetched = await Promise.all(ids.map((id) => safe("X post", ctx, () => sd<RawXPost>("x_post", { tweetId: id }, ctx.meter))));
+    const fetched = await Promise.all(ids.map((id) => quiet(() => sd<RawXPost>("x_post", { tweetId: id }, ctx.meter))));
     for (const p of fetched) {
       if (!p?.tweet_id) continue;
       const t = Date.parse(p.created_at ?? "");

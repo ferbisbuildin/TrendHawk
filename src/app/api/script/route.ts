@@ -1,8 +1,8 @@
 import { config } from "@/lib/config";
-import { getScan, saveScan } from "@/lib/pipeline";
+import { getScan, saveScan } from "@/lib/store";
 import { creatorContextOf } from "@/lib/profile";
 import { writeScript, type ScriptResult } from "@/lib/script";
-import { clientKey, limitFromEnv, rateLimit } from "@/lib/ratelimit";
+import { guard } from "@/lib/ratelimit";
 import type { Ctx } from "@/lib/sources";
 
 export const maxDuration = 300;
@@ -15,7 +15,7 @@ type ScriptEvent = { type: "status"; message: string; level?: "info" | "warn" } 
  * the finished script is saved back into the scan.
  */
 export async function POST(request: Request) {
-  const rl = rateLimit(`script:${clientKey(request)}`, limitFromEnv("SCRIPT_LIMIT_PER_HOUR", 30), 3_600_000);
+  const rl = guard(request, "script");
   if (!rl.ok) return Response.json({ error: `Too many scripts — try again in ${Math.ceil(rl.retryAfterSec / 60)} min.` }, { status: 429, headers: { "retry-after": String(rl.retryAfterSec) } });
   let body: { topic?: unknown; scanId?: unknown; platform?: unknown; geo?: unknown };
   try {

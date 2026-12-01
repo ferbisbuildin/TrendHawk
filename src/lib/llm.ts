@@ -110,19 +110,62 @@ function usesReasoningEffort(provider: string, model: string) {
 const modelCool = new Map<string, number>();
 const coolKey = (p: string, m: string) => `${p}/${m}`;
 
-// Keep concurrent LLM calls low so bursts don't blow through per-minute token limits.
+// Keep concurrent LLM HTTP requests low so bursts don't blow through per-minute token limits.
+// A slot is held only for the duration of one completions request — never across retry back-offs.
 const MAX_INFLIGHT = 2;
+/** How long a request may queue for a free slot before failing cleanly. */
+export const MAX_QUEUE_WAIT_MS = 60_000;
 let inflight = 0;
-const waiters: (() => void)[] = [];
-async function llmSlot<T>(fn: () => Promise<T>): Promise<T> {
-  if (inflight >= MAX_INFLIGHT) await new Promise<void>((r) => waiters.push(r));
-  inflight++;
+const waiters: { wake: () => void }[] = [];
+
+export class LlmQueueTimeoutError extends Error {
+  constructor() {
+    super("AI is busy with other requests right now — timed out waiting for a free slot");
+    this.name = "LlmQueueTimeoutError";
+  }
+}
+
+async function acquireSlot(maxWaitMs: number): Promise<void> {
+  if (inflight < MAX_INFLIGHT && !waiters.length) {
+    inflight++;
+    return;
+  }
+  await new Promise<void>((resolve, reject) => {
+    const w = {
+      wake: () => {
+        clearTimeout(timer);
+        resolve();
+      },
+    };
+    const timer = setTimeout(() => {
+      const i = waiters.indexOf(w);
+      if (i >= 0) waiters.splice(i, 1);
+      reject(new LlmQueueTimeoutError());
+    }, maxWaitMs);
+    waiters.push(w);
+  });
+  // The releasing holder handed its slot straight to us, so `inflight` is already counted.
+}
+
+function releaseSlot() {
+  const next = waiters.shift();
+  if (next) next.wake();
+  else inflight--;
+}
+
+/** Run `fn` while holding one of the MAX_INFLIGHT slots; rejects with LlmQueueTimeoutError if none frees up in time. */
+export async function llmSlot<T>(fn: () => Promise<T>, maxWaitMs = MAX_QUEUE_WAIT_MS): Promise<T> {
+  await acquireSlot(maxWaitMs);
   try {
     return await fn();
   } finally {
-    inflight--;
-    waiters.shift()?.();
+    releaseSlot();
   }
+}
+
+/** Test helper: current slot usage. */
+export function _llmSlotState() {
+  return { inflight, queued: waiters.length };
 }
 
 /** One-line, human-readable version of an LLM error (no raw JSON dumps in the UI). */
@@ -136,10 +179,6 @@ export function shortLlmError(e: unknown): string {
 }
 
 export async function chat(messages: ChatMessage[], tools?: ToolDef[], pin?: ChatPin): Promise<{ message: OpenAI.Chat.Completions.ChatCompletionMessage | undefined; pin: ChatPin }> {
-  return llmSlot(() => chatInner(messages, tools, pin));
-}
-
-async function chatInner(messages: ChatMessage[], tools?: ToolDef[], pin?: ChatPin): Promise<{ message: OpenAI.Chat.Completions.ChatCompletionMessage | undefined; pin: ChatPin }> {
   const hasToolHistory = messages.some((m) => m.role === "tool");
   const attempts: { st: ProviderState; model: string }[] = [];
   for (const st of states.filter((s) => !s.dead)) for (const model of (await modelsFor(st)).slice(0, 6)) attempts.push({ st, model });
@@ -169,14 +208,20 @@ async function chatInner(messages: ChatMessage[], tools?: ToolDef[], pin?: ChatP
       const samePlace = pin && pin.provider === st.cfg.name && pin.model === model;
       const msgs = hasToolHistory && !samePlace ? flattenTools(messages) : messages;
       try {
-        const res = await st.client.chat.completions.create({
-          model,
-          messages: msgs,
-          tools: tools?.length ? tools : undefined,
-          ...(usesReasoningEffort(st.cfg.name, model) ? { reasoning_effort: "low" as const } : {}),
-        });
+        // Hold a concurrency slot only for this one HTTP request (not across the retry waits above).
+        const res = await llmSlot(
+          () =>
+            st.client.chat.completions.create({
+              model,
+              messages: msgs,
+              tools: tools?.length ? tools : undefined,
+              ...(usesReasoningEffort(st.cfg.name, model) ? { reasoning_effort: "low" as const } : {}),
+            }),
+          Math.max(1_000, Math.min(MAX_QUEUE_WAIT_MS, deadline - Date.now())),
+        );
         return { message: res.choices[0]?.message, pin: { provider: st.cfg.name, model } };
       } catch (e) {
+        if (e instanceof LlmQueueTimeoutError) throw e; // queue saturated — fail cleanly rather than spin
         lastErr = e;
         const status = e instanceof OpenAI.APIError ? e.status : undefined;
         const msg = String((e as Error).message);

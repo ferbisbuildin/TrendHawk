@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BriefPanel } from "@/components/BriefPanel";
 import type { ScriptState } from "@/components/ScriptPanel";
 import { TopicCard } from "@/components/TopicCard";
-import { HawkMark, fmtNum } from "@/components/ui";
+import { LogoMark, fmtNum } from "@/components/ui";
 import type { CreatorProfile } from "@/lib/profile";
 import type { ScriptResult } from "@/lib/script";
 import type { ScanEvent, ScanResult, TrendCandidate } from "@/lib/types";
@@ -413,8 +413,8 @@ export default function Home() {
 
   const header = (
     <header className="header" style={sheet ? { zIndex: 45 } : undefined}>
-      <button type="button" className="logo" onClick={goHome} aria-label="TrendHawk home">
-        <HawkMark />
+      <button type="button" className="logo" onClick={goHome} aria-label="TrendHawk home" title="TrendHawk — Discover Tomorrow's Trends, Today">
+        <LogoMark />
       </button>
       <nav className="nav" aria-label="Main">
         {navItems.map((n) => (
@@ -433,7 +433,7 @@ export default function Home() {
       >
         {view === "landing" ? "Start scanning" : "New scan"}
       </button>
-      <button type="button" className="burger" aria-label="Menu" aria-expanded={sheet === "menu"} onClick={() => setSheet(sheet === "menu" ? null : "menu")}>
+      <button type="button" className="burger" aria-label={sheet ? "Close" : "Menu"} aria-expanded={sheet !== null} onClick={() => setSheet(sheet ? null : "menu")}>
         <span />
         <span />
         <span />
@@ -499,7 +499,7 @@ export default function Home() {
           {header}
           <div className="app-body">
             {/* compact composer + progress */}
-            <section className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+            <section className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
               <div className="glass p-5">
                 <div className="font-display text-2xl leading-none">{scan || running ? (running ? "Scanning…" : "Results") : "New scan"}</div>
                 <p className="mt-1 text-sm text-mute">{scan ? `${scan.input || "Everything"} · ${scan.geo} · ${new Date(scan.createdAt).toLocaleString()}` : tab.help}</p>
@@ -533,7 +533,7 @@ export default function Home() {
             {profile && <ProfileCard p={profile} />}
 
             {(ranked.length > 0 || pending.length > 0) && (
-              <section className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+              <section className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
                 <div className="space-y-3">
                   <div className="flex items-baseline justify-between px-1">
                     <h2 className="font-display text-xl">Topics</h2>

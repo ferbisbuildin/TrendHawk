@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TrendHawk — Motion Logo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter+Tight:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0a0a0b;--ink:#f4f1ea;--mid:#8d8b86;--line:rgba(244,241,234,.22);--acc:#d4ff4f;color-scheme:dark}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg:#f4f1ea;--ink:#0a0a0b;--mid:#6b6963;--line:rgba(10,10,11,.25);color-scheme:light}}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font-family:'Inter Tight',system-ui,sans-serif;-webkit-font-smoothing:antialiased;display:grid;place-items:center;padding:env(safe-area-inset-top,0px) 20px env(safe-area-inset-bottom,0px);overflow:hidden}
+.logo{display:flex;align-items:center;gap:clamp(14px,3vw,36px);flex-wrap:wrap;justify-content:center}
+svg{width:clamp(150px,24vw,230px);height:auto;overflow:visible}
+svg *{transition:fill .7s,stroke .7s}
+.spin{transform-box:view-box;transform-origin:50% 50%}
+.ring-text{animation:cw 28s linear infinite}
+.ring-out{animation:ccw 40s linear infinite}
+.ring-in{animation:cw 5s linear infinite}
+.sweep{animation:cw 3.4s linear infinite}
+.orbit{animation:ccw 7s linear infinite}
+.hawk{transform-box:fill-box;transform-origin:50% 50%;animation:float 3.2s ease-in-out infinite}
+.pulse{transform-box:view-box;transform-origin:50% 50%;animation:pulse 3.4s ease-out infinite}
+@keyframes cw{to{transform:rotate(360deg)}}
+@keyframes ccw{to{transform:rotate(-360deg)}}
+@keyframes float{50%{transform:translateY(-3px) scale(1.05)}}
+@keyframes pulse{0%{transform:scale(.55);opacity:.55}100%{transform:scale(1.15);opacity:0}}
+.word{display:flex;align-items:center;gap:clamp(12px,2vw,24px);font-size:clamp(38px,7vw,88px);font-weight:600;letter-spacing:-.045em;line-height:1}
+.word b{font-weight:600}.word b i{font-style:normal;color:var(--acc);transition:color .7s}
+.word .bar{width:1px;height:.8em;background:var(--line)}
+#side{position:relative;height:1.2em;overflow:hidden;transition:width .6s cubic-bezier(.2,.8,.2,1);font-weight:400;letter-spacing:-.04em}
+.w{position:absolute;left:0;top:0;white-space:nowrap;line-height:1.2;transition:transform .6s cubic-bezier(.2,.8,.2,1),opacity .6s,filter .6s,color .7s;color:var(--acc)}
+.w.in{transform:translateY(80%);opacity:0;filter:blur(6px)}
+.w.out{transform:translateY(-80%);opacity:0;filter:blur(6px)}
+.tag{margin-top:clamp(10px,1.6vw,18px);font:400 clamp(10px,1.1vw,13px) 'IBM Plex Mono',monospace;letter-spacing:.14em;color:var(--mid);text-transform:uppercase}
+.txt{display:flex;flex-direction:column;align-items:flex-start}
+@media (max-width:620px){.txt{align-items:center}.tag{text-align:center}}
+@media (prefers-reduced-motion:reduce){.spin,.hawk,.pulse{animation-duration:90s}}
+</style>
+</head>
+<body>
+<div class="logo" role="img" aria-label="TrendHawk — Discover Tomorrow’s Trends, Today">
+  <svg viewBox="0 0 200 200" aria-hidden="true">
+    <defs>
+      <path id="tp" d="M100,100 m-80,0 a80,80 0 1,1 160,0 a80,80 0 1,1 -160,0"/>
+      <linearGradient id="sw" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="var(--acc)" stop-opacity="0"/><stop offset="1" stop-color="var(--acc)" stop-opacity=".55"/></linearGradient>
+    </defs>
+    <circle class="pulse" cx="100" cy="100" r="62" fill="none" stroke="var(--acc)" stroke-width="1.2"/>
+    <circle class="spin ring-out" cx="100" cy="100" r="95" fill="none" stroke="var(--line)" stroke-width="1" stroke-dasharray="2 6"/>
+    <g class="spin ring-text">
+      <text font-family="IBM Plex Mono,monospace" font-size="9.5" font-weight="500" fill="var(--ink)" letter-spacing="1"><textPath href="#tp" textLength="496" lengthAdjust="spacing">DISCOVER TOMORROW’S TRENDS, TODAY • EARLY SIGNALS • EVIDENCE-BACKED •</textPath></text>
+    </g>
+    <circle cx="100" cy="100" r="62" fill="none" stroke="var(--line)" stroke-width="1"/>
+    <path class="spin sweep" d="M100 100 L100 38 A62 62 0 0 1 150 63 Z" fill="url(#sw)"/>
+    <circle class="spin ring-in" cx="100" cy="100" r="62" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="70 320"/>
+    <g class="spin orbit"><circle cx="100" cy="38" r="4" fill="var(--acc)"/></g>
+    <g class="hawk"><path transform="translate(79 83) scale(1.9)" d="M0 18L11 0l11 18-11-6z" fill="var(--acc)"/></g>
+  </svg>
+  <div class="txt">
+    <div class="word"><b>Trend<i>Hawk</i></b><span class="bar"></span><span id="side"></span></div>
+    <div class="tag">Discover Tomorrow’s Trends, Today</div>
+  </div>
+</div>
+<script>
+const WORDS = [['Beauty','#ff7ab8'],['AI Tools','#7aa8ff'],['Fashion','#ffb86b'],['Wellness','#7dffb3'],['Gaming','#c79bff'],['Food','#ffd84d'],['Music','#ff6f61'],['Finance','#5fe3e3'],['Sports','#d4ff4f']];
+const side = document.getElementById('side'), root = document.documentElement.style;
+let i = 0;
+function put(first) {
+  const [t, col] = WORDS[i], old = side.querySelector('.w:not(.out)');
+  const n = document.createElement('span'); n.className = 'w' + (first ? '' : ' in'); n.textContent = t; side.appendChild(n);
+  side.style.width = n.offsetWidth + 'px';
+  root.setProperty('--acc', col);
+  if (old) { old.classList.add('out'); setTimeout(() => old.remove(), 700); }
+  if (!first) { n.offsetWidth; n.classList.remove('in'); }
+}
+put(true);
+document.fonts && document.fonts.ready.then(() => { const w = side.querySelector('.w:not(.out)'); if (w) side.style.width = w.offsetWidth + 'px'; });
+setInterval(() => { i = (i + 1) % WORDS.length; put(false); }, 2300);
+</script>
+</body>
+</html>

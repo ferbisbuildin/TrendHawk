@@ -49,22 +49,36 @@ export function PlatformDot({ p, dim = false }: { p: Platform; dim?: boolean }) 
   );
 }
 
-/** Path data for the logo monogram (40×40 box). Keep in sync with src/app/icon.svg (the favicon). */
-const LOGO_T = "M5 12h12v4h-4v12h-4V16H5z";
-const LOGO_H = "M19 12h4v6h4.5v-6h4v16h-4v-6.5H23V28h-4z";
-/** Baseline-anchored 12° italic slant for the "H" (top leans right, baseline stays put). */
-const LOGO_H_SLANT = "translate(5.95 0) skewX(-12)";
-
 /**
- * TrendHawk logo mark — the monogram of the "**Trend*Hawk***" wordmark (logo.md):
- * a bold upright "T" (Trend) and a bold-italic "H" (Hawk). In the header the "H"
- * slants into italic on load (`.mark-h` in globals.css), the "motion" in the motion logo.
+ * TrendHawk motion logo (from "TrendHawk — Motion Logo.html"): a radar emblem —
+ * pulsing ring, dashed outer ring, sweeping beam, spinning arc, orbiting dot and a
+ * floating hawk arrowhead. The accent colour cycles through niche colours
+ * (Beauty, AI Tools, Fashion, Wellness, Gaming, Food, Music, Finance, Sports) via
+ * `.lm-acc` (CSS `color` keyframes) — every accent part uses `currentColor`.
+ * The rotating ring text of the full logo is omitted: unreadable at header size.
  */
-export function LogoMark({ className, ink = "#000" }: { className?: string; ink?: string }) {
+export function LogoMark({ className, ink = "#0a0a0b" }: { className?: string; ink?: string }) {
   return (
-    <svg viewBox="0 0 40 40" className={className} aria-hidden>
-      <path d={LOGO_T} fill={ink} />
-      <path className="mark-h" d={LOGO_H} fill={ink} transform={LOGO_H_SLANT} />
+    <svg viewBox="0 0 200 200" className={`lm ${className ?? ""}`} aria-hidden overflow="visible">
+      <defs>
+        <linearGradient id="lm-sw" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="currentColor" stopOpacity="0" />
+          <stop offset="1" stopColor="currentColor" stopOpacity=".55" />
+        </linearGradient>
+      </defs>
+      <g className="lm-acc">
+        <circle className="lm-spin lm-pulse" cx="100" cy="100" r="62" fill="none" stroke="currentColor" strokeWidth="2" />
+        <circle className="lm-spin lm-ccw40" cx="100" cy="100" r="92" fill="none" stroke={ink} strokeOpacity=".3" strokeWidth="4" strokeDasharray="4 12" />
+        <circle cx="100" cy="100" r="62" fill="none" stroke={ink} strokeOpacity=".25" strokeWidth="3" />
+        <path className="lm-spin lm-cw3" d="M100 100 L100 38 A62 62 0 0 1 150 63 Z" fill="url(#lm-sw)" />
+        <circle className="lm-spin lm-cw5" cx="100" cy="100" r="62" fill="none" stroke="currentColor" strokeWidth="7" strokeLinecap="round" strokeDasharray="70 320" />
+        <g className="lm-spin lm-ccw7">
+          <circle cx="100" cy="38" r="9" fill="currentColor" />
+        </g>
+        <g className="lm-hawk">
+          <path transform="translate(70 76) scale(2.7)" d="M0 18L11 0l11 18-11-6z" fill={ink} />
+        </g>
+      </g>
     </svg>
   );
 }

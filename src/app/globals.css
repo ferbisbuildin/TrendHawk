@@ -852,3 +852,49 @@ body.menu-open .header {
 }
 
 [OK] Command outcome recorded
+
+/* ───────────── motion logo (TrendHawk — Motion Logo.html) ───────────── */
+.logo svg.lm {
+  width: 86%;
+  height: 86%;
+}
+.lm-acc {
+  color: #d4ff4f;
+  animation: lmAcc 20.7s steps(1, end) infinite;
+}
+.lm-spin {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+}
+.lm-cw3 { animation: lmCw 3.4s linear infinite; }
+.lm-cw5 { animation: lmCw 5s linear infinite; }
+.lm-ccw7 { animation: lmCcw 7s linear infinite; }
+.lm-ccw40 { animation: lmCcw 40s linear infinite; }
+.lm-pulse { animation: lmPulse 3.4s ease-out infinite; }
+.lm-hawk {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: lmFloat 3.2s ease-in-out infinite;
+}
+@keyframes lmCw { to { transform: rotate(360deg); } }
+@keyframes lmCcw { to { transform: rotate(-360deg); } }
+@keyframes lmFloat { 50% { transform: translateY(-3px) scale(1.05); } }
+@keyframes lmPulse {
+  0% { transform: scale(0.55); opacity: 0.55; }
+  100% { transform: scale(1.15); opacity: 0; }
+}
+/* accent cycles through the niche colours every 2.3s (9 niches) */
+@keyframes lmAcc {
+  0% { color: #ff7ab8; }
+  11.11% { color: #7aa8ff; }
+  22.22% { color: #ffb86b; }
+  33.33% { color: #2fd98a; }
+  44.44% { color: #a77bff; }
+  55.55% { color: #f5c400; }
+  66.66% { color: #ff6f61; }
+  77.77% { color: #22c7c7; }
+  88.88% { color: #9bd400; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lm-acc, .lm-spin, .lm-hawk { animation-duration: 90s !important; }
+}
